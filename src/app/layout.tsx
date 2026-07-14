@@ -1,59 +1,70 @@
-import type { Metadata, Viewport } from "next";
-import { Inter, Space_Grotesk } from "next/font/google";
-
-import { APP_DESCRIPTION, APP_NAME } from "@/lib/constants";
+import type {
+  CSSProperties,
+  ReactNode,
+} from "react";
+import type {
+  Metadata,
+  Viewport,
+} from "next";
 
 import "./globals.css";
 
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-body",
-  display: "swap",
-});
+const fontVariables = {
+  "--font-body":
+    '"Segoe UI", Roboto, Helvetica, Arial, sans-serif',
 
-const spaceGrotesk = Space_Grotesk({
-  subsets: ["latin"],
-  variable: "--font-display",
-  display: "swap",
-});
+  "--font-display":
+    '"Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+} as CSSProperties &
+  Record<`--${string}`, string>;
 
 export const metadata: Metadata = {
   title: {
-    default: APP_NAME,
-    template: `%s | ${APP_NAME}`,
+    default: "AI Companion",
+    template: "%s | AI Companion",
   },
 
-  description: APP_DESCRIPTION,
+  description:
+    "A multimodal AI companion with chat, voice, camera, files and an interactive 3D character.",
 
-  applicationName: APP_NAME,
+  applicationName:
+    "AI Companion",
 
   keywords: [
-    "AI companion",
-    "personal AI assistant",
-    "voice AI",
-    "camera AI",
-    "multimodal AI",
-    "3D AI companion",
+    "AI Companion",
+    "Gemini AI",
+    "AI Chat",
+    "Voice Assistant",
+    "Camera AI",
+    "3D Companion",
   ],
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
+  maximumScale: 1,
+
   themeColor: "#020617",
+
+  colorScheme: "dark",
 };
 
 interface RootLayoutProps {
-  children: React.ReactNode;
+  children: ReactNode;
 }
 
 export default function RootLayout({
   children,
-}: RootLayoutProps) {
+}: Readonly<RootLayoutProps>) {
   return (
-    <html lang="en">
+    <html
+      lang="en"
+      suppressHydrationWarning
+    >
       <body
-        className={`${inter.variable} ${spaceGrotesk.variable} min-h-screen antialiased`}
+        style={fontVariables}
+        className="min-h-screen antialiased"
       >
         {children}
       </body>
