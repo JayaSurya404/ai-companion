@@ -13,13 +13,13 @@ import {
   Camera,
   FileUp,
   LoaderCircle,
-  Mic,
   SendHorizontal,
   Smile,
   X,
 } from "lucide-react";
 
 import { AttachmentPreviewList } from "@/components/chat/attachment-preview";
+import { VoiceRecorder } from "@/components/chat/voice-recorder";
 import type {
   ChatAttachment,
 } from "@/types/chat";
@@ -29,13 +29,20 @@ import {
 } from "@/types/media";
 
 interface ChatComposerProps {
+  sessionId: string;
+
   value: string;
-  attachments: ChatAttachment[];
+
+  attachments:
+    ChatAttachment[];
 
   isSending: boolean;
   isUploading: boolean;
 
-  onChange: (value: string) => void;
+  onChange: (
+    value: string,
+  ) => void;
+
   onSend: () => void;
 
   onFilesSelected: (
@@ -46,9 +53,12 @@ interface ChatComposerProps {
     attachmentId: string,
   ) => void;
 
-  onFeatureUnavailable: (
-    feature: string,
+  onVoiceError: (
+    message: string,
   ) => void;
+
+  onVoiceRecordingStart:
+    () => void;
 }
 
 const emojis = [
@@ -71,6 +81,7 @@ const emojis = [
 ];
 
 export function ChatComposer({
+  sessionId,
   value,
   attachments,
   isSending,
@@ -79,7 +90,8 @@ export function ChatComposer({
   onSend,
   onFilesSelected,
   onRemoveAttachment,
-  onFeatureUnavailable,
+  onVoiceError,
+  onVoiceRecordingStart,
 }: ChatComposerProps) {
   const textareaReference =
     useRef<HTMLTextAreaElement | null>(
@@ -112,7 +124,8 @@ export function ChatComposer({
       return;
     }
 
-    textarea.style.height = "0px";
+    textarea.style.height =
+      "0px";
 
     textarea.style.height = `${Math.min(
       textarea.scrollHeight,
@@ -121,7 +134,8 @@ export function ChatComposer({
   }, [value]);
 
   function handleSubmit(
-    event: FormEvent<HTMLFormElement>,
+    event:
+      FormEvent<HTMLFormElement>,
   ) {
     event.preventDefault();
 
@@ -138,7 +152,8 @@ export function ChatComposer({
   }
 
   function handleKeyDown(
-    event: KeyboardEvent<HTMLTextAreaElement>,
+    event:
+      KeyboardEvent<HTMLTextAreaElement>,
   ) {
     if (
       event.key === "Enter" &&
@@ -151,31 +166,61 @@ export function ChatComposer({
         !isSending &&
         !isUploading
       ) {
-        setIsEmojiPanelOpen(false);
+        setIsEmojiPanelOpen(
+          false,
+        );
+
         onSend();
       }
     }
   }
 
   function handleFileSelection(
-    event: ChangeEvent<HTMLInputElement>,
+    event:
+      ChangeEvent<HTMLInputElement>,
   ) {
     const selectedFiles =
       Array.from(
-        event.target.files || [],
+        event.target.files ||
+          [],
       );
 
-    if (selectedFiles.length > 0) {
-      onFilesSelected(selectedFiles);
+    if (
+      selectedFiles.length > 0
+    ) {
+      onFilesSelected(
+        selectedFiles,
+      );
     }
 
     event.target.value = "";
   }
 
-  function addEmoji(emoji: string) {
-    onChange(`${value}${emoji}`);
+  function addEmoji(
+    emoji: string,
+  ) {
+    onChange(
+      `${value}${emoji}`,
+    );
 
     textareaReference.current?.focus();
+  }
+
+  function addVoiceTranscript(
+    transcript: string,
+  ) {
+    const nextValue =
+      value.trim()
+        ? `${value.trim()} ${transcript}`
+        : transcript;
+
+    onChange(nextValue);
+
+    requestAnimationFrame(
+      () => {
+        textareaReference.current?.focus();
+      },
+    );
   }
 
   return (
@@ -185,7 +230,9 @@ export function ChatComposer({
         className="relative mx-auto max-w-4xl"
       >
         <input
-          ref={fileInputReference}
+          ref={
+            fileInputReference
+          }
           type="file"
           multiple
           accept={
@@ -219,24 +266,29 @@ export function ChatComposer({
             </div>
 
             <div className="grid grid-cols-8 gap-1">
-              {emojis.map((emoji) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  onClick={() =>
-                    addEmoji(emoji)
-                  }
-                  className="flex size-8 items-center justify-center rounded-lg text-lg transition hover:bg-white/10"
-                >
-                  {emoji}
-                </button>
-              ))}
+              {emojis.map(
+                (emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() =>
+                      addEmoji(
+                        emoji,
+                      )
+                    }
+                    className="flex size-8 items-center justify-center rounded-lg text-lg transition hover:bg-white/10"
+                  >
+                    {emoji}
+                  </button>
+                ),
+              )}
             </div>
           </div>
         )}
 
         <div className="rounded-3xl border border-white/10 bg-white/[0.045] p-2 shadow-xl shadow-black/20 transition focus-within:border-violet-400/40 focus-within:bg-white/[0.06]">
-          {(attachments.length > 0 ||
+          {(attachments.length >
+            0 ||
             isUploading) && (
             <div className="px-2 pb-2 pt-1">
               <AttachmentPreviewList
@@ -253,26 +305,32 @@ export function ChatComposer({
                 <div className="mt-2 flex items-center gap-3 rounded-2xl border border-violet-400/20 bg-violet-500/10 px-4 py-3 text-xs text-violet-100">
                   <LoaderCircle className="size-4 animate-spin" />
 
-                  Uploading attachment…
+                  Uploading
+                  attachment…
                 </div>
               )}
             </div>
           )}
 
           <textarea
-            ref={textareaReference}
+            ref={
+              textareaReference
+            }
             value={value}
             onChange={(event) =>
               onChange(
                 event.target.value,
               )
             }
-            onKeyDown={handleKeyDown}
+            onKeyDown={
+              handleKeyDown
+            }
             disabled={isSending}
             rows={1}
             maxLength={6_000}
             placeholder={
-              attachments.length > 0
+              attachments.length >
+              0
                 ? "Ask something about the attachment..."
                 : "Message Nova..."
             }
@@ -285,7 +343,8 @@ export function ChatComposer({
                 type="button"
                 onClick={() =>
                   setIsEmojiPanelOpen(
-                    (current) => !current,
+                    (current) =>
+                      !current,
                   )
                 }
                 aria-label="Open emoji selector"
@@ -326,18 +385,25 @@ export function ChatComposer({
                 <Camera className="size-5" />
               </Link>
 
-              <button
-                type="button"
-                onClick={() =>
-                  onFeatureUnavailable(
-                    "Voice input",
-                  )
+              <VoiceRecorder
+                sessionId={
+                  sessionId
                 }
-                aria-label="Start voice input"
-                className="flex size-10 items-center justify-center rounded-xl text-slate-400 transition hover:bg-white/10 hover:text-fuchsia-300"
-              >
-                <Mic className="size-5" />
-              </button>
+                disabled={
+                  isSending ||
+                  isUploading ||
+                  !sessionId
+                }
+                onTranscript={
+                  addVoiceTranscript
+                }
+                onError={
+                  onVoiceError
+                }
+                onRecordingStart={
+                  onVoiceRecordingStart
+                }
+              />
             </div>
 
             <div className="flex items-center gap-3">
@@ -366,9 +432,9 @@ export function ChatComposer({
         </div>
 
         <p className="mt-2 text-center text-[10px] leading-4 text-slate-600 sm:text-xs">
-          Maximum three attachments,
-          10 MB each. Verify important AI
-          responses.
+          Type or speak your
+          message. Verify important
+          AI responses.
         </p>
       </form>
     </div>

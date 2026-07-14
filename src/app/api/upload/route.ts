@@ -1,24 +1,33 @@
 import mongoose from "mongoose";
 import { NextResponse } from "next/server";
-import { toFile } from "openai";
 
 import { connectToDatabase } from "@/lib/db";
-import { getOpenAIClient } from "@/lib/openai";
-import {
-  validateUploadFile,
-} from "@/lib/upload-validation";
+import { getGeminiClient } from "@/lib/gemini";
+import { validateUploadFile } from "@/lib/upload-validation";
 import {
   sessionIdSchema,
   uploadIdSchema,
 } from "@/lib/validators";
 import { Message } from "@/models/Message";
-import {
-  Upload,
-  type OpenAIFilePurpose,
-} from "@/models/Upload";
+import { Upload } from "@/models/Upload";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const FILE_PROCESSING_DELAY_MS = 2_000;
+const MAX_FILE_PROCESSING_CHECKS = 15;
+
+function wait(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, milliseconds);
+  });
+}
+
+function normalizeFileState(
+  state: unknown,
+): string {
+  return String(state || "").toUpperCase();
+}
 
 function getSafeUploadError(error: unknown): {
   status: number;
@@ -32,15 +41,23 @@ function getSafeUploadError(error: unknown): {
     };
   }
 
-  if (error.message.includes("OPENAI_API_KEY")) {
+  if (
+    error.message.includes(
+      "GEMINI_API_KEY",
+    )
+  ) {
     return {
       status: 503,
       message:
-        "OpenAI is not configured. Add OPENAI_API_KEY to .env.local.",
+        "Gemini is not configured. Add GEMINI_API_KEY to .env.local.",
     };
   }
 
-  if (error.message.includes("MONGODB_URI")) {
+  if (
+    error.message.includes(
+      "MONGODB_URI",
+    )
+  ) {
     return {
       status: 503,
       message:
@@ -50,17 +67,32 @@ function getSafeUploadError(error: unknown): {
 
   const apiError = error as Error & {
     status?: number;
+    code?: number;
   };
 
-  if (apiError.status === 401) {
+  const status =
+    apiError.status || apiError.code;
+
+  if (status === 400) {
     return {
-      status: 401,
+      status: 400,
       message:
-        "OpenAI rejected the API key.",
+        "Gemini could not process this file type.",
     };
   }
 
-  if (apiError.status === 413) {
+  if (
+    status === 401 ||
+    status === 403
+  ) {
+    return {
+      status,
+      message:
+        "Gemini rejected the API key. Check GEMINI_API_KEY.",
+    };
+  }
+
+  if (status === 413) {
     return {
       status: 413,
       message:
@@ -68,29 +100,34 @@ function getSafeUploadError(error: unknown): {
     };
   }
 
-  if (apiError.status === 429) {
+  if (status === 429) {
     return {
       status: 429,
       message:
-        "The OpenAI upload limit was reached. Try again shortly.",
+        "The Gemini free-tier request limit was reached. Try again later.",
     };
   }
 
   return {
     status: 500,
     message:
-      "The file could not be uploaded. Check the server terminal for details.",
+      "The file could not be uploaded. Check the server terminal.",
   };
 }
 
-export async function POST(request: Request) {
-  let openAIFileId: string | null = null;
+export async function POST(
+  request: Request,
+) {
+  let uploadedGeminiFileName:
+    | string
+    | null = null;
 
   try {
     let formData: FormData;
 
     try {
-      formData = await request.formData();
+      formData =
+        await request.formData();
     } catch {
       return NextResponse.json(
         {
@@ -107,11 +144,13 @@ export async function POST(request: Request) {
     const sessionIdValue =
       formData.get("sessionId");
 
-    const fileValue = formData.get("file");
+    const fileValue =
+      formData.get("file");
 
     const sessionValidation =
       sessionIdSchema.safeParse(
-        typeof sessionIdValue === "string"
+        typeof sessionIdValue ===
+          "string"
           ? sessionIdValue
           : null,
       );
@@ -133,7 +172,8 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           success: false,
-          error: "Select a file to upload.",
+          error:
+            "Select a file to upload.",
         },
         {
           status: 400,
@@ -148,7 +188,8 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           success: false,
-          error: fileValidation.error,
+          error:
+            fileValidation.error,
         },
         {
           status: 400,
@@ -165,86 +206,169 @@ export async function POST(request: Request) {
       kind,
     } = fileValidation.value;
 
-    const fileBuffer = Buffer.from(
-      await fileValue.arrayBuffer(),
+    const fileBuffer =
+      await fileValue.arrayBuffer();
+
+    const fileBlob = new Blob(
+      [fileBuffer],
+      {
+        type: mimeType,
+      },
     );
 
-    const openAI = getOpenAIClient();
+    const gemini =
+      getGeminiClient();
 
-    const purpose: OpenAIFilePurpose =
-      kind === "image"
-        ? "vision"
-        : "user_data";
+    let geminiFile =
+      await gemini.files.upload({
+        file: fileBlob,
 
-    const openAIFile =
-      await openAI.files.create({
-        file: await toFile(
-          fileBuffer,
-          safeName,
-          {
-            type: mimeType,
-          },
-        ),
-
-        purpose,
+        config: {
+          displayName: safeName,
+          mimeType,
+        },
       });
 
-    openAIFileId = openAIFile.id;
+    if (!geminiFile.name) {
+      throw new Error(
+        "Gemini did not return a file name.",
+      );
+    }
 
-    const upload = await Upload.create({
-      sessionId: sessionValidation.data,
+    uploadedGeminiFileName =
+      geminiFile.name;
 
-      originalName: fileValue.name,
-      storedName: safeName,
-      extension,
-      mimeType,
-      sizeBytes: fileValue.size,
-      kind,
+    let processingChecks = 0;
 
-      openAIFileId: openAIFile.id,
-      openAIFilePurpose: purpose,
+    while (
+      normalizeFileState(
+        geminiFile.state,
+      ) === "PROCESSING" &&
+      processingChecks <
+        MAX_FILE_PROCESSING_CHECKS
+    ) {
+      await wait(
+        FILE_PROCESSING_DELAY_MS,
+      );
 
-      status: "ready",
-      conversationId: null,
-      messageId: null,
-    });
+      geminiFile =
+        await gemini.files.get({
+          name:
+            uploadedGeminiFileName,
+        });
+
+      processingChecks += 1;
+    }
+
+    const finalState =
+      normalizeFileState(
+        geminiFile.state,
+      );
+
+    if (finalState === "FAILED") {
+      throw new Error(
+        "Gemini file processing failed.",
+      );
+    }
+
+    if (
+      finalState === "PROCESSING"
+    ) {
+      throw new Error(
+        "Gemini file processing timed out.",
+      );
+    }
+
+    if (!geminiFile.uri) {
+      throw new Error(
+        "Gemini did not return a file URI.",
+      );
+    }
+
+    const upload =
+      await Upload.create({
+        sessionId:
+          sessionValidation.data,
+
+        originalName:
+          fileValue.name,
+
+        storedName: safeName,
+        extension,
+        mimeType,
+        sizeBytes:
+          fileValue.size,
+        kind,
+
+        provider: "gemini",
+
+        providerFileName:
+          uploadedGeminiFileName,
+
+        providerFileUri:
+          geminiFile.uri,
+
+        providerFileState:
+          finalState || "ACTIVE",
+
+        status: "ready",
+
+        conversationId: null,
+        messageId: null,
+      });
 
     return NextResponse.json(
       {
         success: true,
 
         attachment: {
-          id: upload._id.toString(),
-          name: upload.originalName,
-          mimeType: upload.mimeType,
-          sizeBytes: upload.sizeBytes,
+          id:
+            upload._id.toString(),
+
+          name:
+            upload.originalName,
+
+          mimeType:
+            upload.mimeType,
+
+          sizeBytes:
+            upload.sizeBytes,
+
           kind: upload.kind,
+
           createdAt:
             upload.createdAt.toISOString(),
         },
       },
       {
         status: 201,
+
         headers: {
-          "Cache-Control": "no-store",
+          "Cache-Control":
+            "no-store",
         },
       },
     );
   } catch (error) {
-    if (openAIFileId) {
+    if (uploadedGeminiFileName) {
       try {
-        await getOpenAIClient().files.delete(
-          openAIFileId,
-        );
+        await getGeminiClient()
+          .files.delete({
+            name:
+              uploadedGeminiFileName,
+          });
       } catch (cleanupError) {
         console.error(
-          "OpenAI upload cleanup error:",
+          "Gemini file cleanup error:",
           cleanupError,
         );
       }
     }
 
-    console.error("Upload API error:", error);
+    console.error(
+      "Upload API error:",
+      error,
+    );
 
     const safeError =
       getSafeUploadError(error);
@@ -252,30 +376,43 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         success: false,
-        error: safeError.message,
+        error:
+          safeError.message,
       },
       {
-        status: safeError.status,
+        status:
+          safeError.status,
       },
     );
   }
 }
 
-export async function DELETE(request: Request) {
+export async function DELETE(
+  request: Request,
+) {
   try {
-    const url = new URL(request.url);
+    const url =
+      new URL(request.url);
 
     const uploadId =
-      url.searchParams.get("uploadId");
+      url.searchParams.get(
+        "uploadId",
+      );
 
     const sessionId =
-      url.searchParams.get("sessionId");
+      url.searchParams.get(
+        "sessionId",
+      );
 
     const uploadValidation =
-      uploadIdSchema.safeParse(uploadId);
+      uploadIdSchema.safeParse(
+        uploadId,
+      );
 
     const sessionValidation =
-      sessionIdSchema.safeParse(sessionId);
+      sessionIdSchema.safeParse(
+        sessionId,
+      );
 
     if (
       !uploadValidation.success ||
@@ -301,7 +438,8 @@ export async function DELETE(request: Request) {
       return NextResponse.json(
         {
           success: false,
-          error: "The upload ID is invalid.",
+          error:
+            "The upload ID is invalid.",
         },
         {
           status: 400,
@@ -311,17 +449,23 @@ export async function DELETE(request: Request) {
 
     await connectToDatabase();
 
-    const upload = await Upload.findOne({
-      _id: uploadValidation.data,
-      sessionId: sessionValidation.data,
-      status: "ready",
-    });
+    const upload =
+      await Upload.findOne({
+        _id:
+          uploadValidation.data,
+
+        sessionId:
+          sessionValidation.data,
+
+        status: "ready",
+      });
 
     if (!upload) {
       return NextResponse.json(
         {
           success: false,
-          error: "The upload was not found.",
+          error:
+            "The upload was not found.",
         },
         {
           status: 404,
@@ -332,7 +476,9 @@ export async function DELETE(request: Request) {
     const usedByMessage =
       upload.messageId ||
       (await Message.exists({
-        sessionId: sessionValidation.data,
+        sessionId:
+          sessionValidation.data,
+
         attachmentIds:
           upload._id.toString(),
       }));
@@ -341,6 +487,7 @@ export async function DELETE(request: Request) {
       return NextResponse.json(
         {
           success: false,
+
           error:
             "An attachment already used in a message cannot be removed separately.",
         },
@@ -351,26 +498,39 @@ export async function DELETE(request: Request) {
     }
 
     try {
-      await getOpenAIClient().files.delete(
-        upload.openAIFileId,
-      );
+      await getGeminiClient()
+        .files.delete({
+          name:
+            upload.providerFileName,
+        });
     } catch (error) {
-      const possibleApiError = error as {
-        status?: number;
-      };
+      const apiError =
+        error as {
+          status?: number;
+          code?: number;
+        };
 
-      if (possibleApiError.status !== 404) {
-        throw error;
+      const status =
+        apiError.status ||
+        apiError.code;
+
+      if (status !== 404) {
+        console.error(
+          "Gemini file delete error:",
+          error,
+        );
       }
     }
 
     await Upload.deleteOne({
       _id: upload._id,
-      sessionId: sessionValidation.data,
+      sessionId:
+        sessionValidation.data,
     });
 
     return NextResponse.json({
       success: true,
+
       deletedUploadId:
         upload._id.toString(),
     });
@@ -383,6 +543,7 @@ export async function DELETE(request: Request) {
     return NextResponse.json(
       {
         success: false,
+
         error:
           "The attachment could not be removed.",
       },

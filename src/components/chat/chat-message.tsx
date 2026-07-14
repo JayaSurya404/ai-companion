@@ -3,23 +3,44 @@ import {
   CheckCheck,
   CircleAlert,
   Clock3,
+  LoaderCircle,
+  Pause,
+  Play,
   UserRound,
+  Volume2,
 } from "lucide-react";
 
 import { AttachmentPreviewList } from "@/components/chat/attachment-preview";
-import type { ChatMessage as ChatMessageType } from "@/types/chat";
+import type {
+  ChatMessage as ChatMessageType,
+} from "@/types/chat";
+import type {
+  MessageSpeechState,
+} from "@/types/media";
 import { cn } from "@/lib/utils";
 
 interface ChatMessageProps {
   message: ChatMessageType;
+
+  speechState:
+    MessageSpeechState;
+
+  onSpeak: (
+    message: ChatMessageType,
+  ) => void;
 }
 
 function formatMessageTime(
   dateValue: string,
 ): string {
-  const date = new Date(dateValue);
+  const date =
+    new Date(dateValue);
 
-  if (Number.isNaN(date.getTime())) {
+  if (
+    Number.isNaN(
+      date.getTime(),
+    )
+  ) {
     return "";
   }
 
@@ -34,6 +55,8 @@ function formatMessageTime(
 
 export function ChatMessage({
   message,
+  speechState,
+  onSpeak,
 }: ChatMessageProps) {
   const isUser =
     message.role === "user";
@@ -71,11 +94,13 @@ export function ChatMessage({
               ? "rounded-3xl rounded-br-md bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white shadow-violet-950/20"
               : "rounded-3xl rounded-bl-md border border-white/10 bg-white/[0.055] text-slate-100 shadow-black/20 backdrop-blur-xl",
 
-            message.status === "error" &&
+            message.status ===
+              "error" &&
               "border border-red-400/40",
           )}
         >
-          {attachments.length > 0 && (
+          {attachments.length >
+            0 && (
             <div
               className={cn(
                 message.content &&
@@ -83,7 +108,9 @@ export function ChatMessage({
               )}
             >
               <AttachmentPreviewList
-                attachments={attachments}
+                attachments={
+                  attachments
+                }
                 variant="message"
               />
             </div>
@@ -97,41 +124,77 @@ export function ChatMessage({
 
           <div
             className={cn(
-              "mt-1.5 flex items-center justify-end gap-1 px-1 text-[10px]",
+              "mt-2 flex items-center gap-2 px-1 text-[10px]",
 
               isUser
-                ? "text-violet-100/80"
-                : "text-slate-500",
+                ? "justify-end text-violet-100/80"
+                : "justify-between text-slate-500",
             )}
           >
-            <span>
-              {formatMessageTime(
-                message.createdAt,
-              )}
-            </span>
+            {!isUser && (
+              <button
+                type="button"
+                onClick={() =>
+                  onSpeak(message)
+                }
+                aria-label="Play Nova response"
+                className={cn(
+                  "flex size-7 items-center justify-center rounded-lg transition",
 
-            {isUser &&
-              message.status ===
-                "sending" && (
-                <Clock3 className="size-3" />
-              )}
+                  speechState ===
+                    "speaking" ||
+                    speechState ===
+                      "paused"
+                    ? "bg-violet-500/20 text-violet-200"
+                    : "text-slate-500 hover:bg-white/10 hover:text-violet-200",
+                )}
+              >
+                {speechState ===
+                "loading" ? (
+                  <LoaderCircle className="size-3.5 animate-spin" />
+                ) : speechState ===
+                  "speaking" ? (
+                  <Pause className="size-3.5" />
+                ) : speechState ===
+                  "paused" ? (
+                  <Play className="size-3.5" />
+                ) : (
+                  <Volume2 className="size-3.5" />
+                )}
+              </button>
+            )}
 
-            {isUser &&
-              (!message.status ||
+            <div className="flex items-center gap-1">
+              <span>
+                {formatMessageTime(
+                  message.createdAt,
+                )}
+              </span>
+
+              {isUser &&
                 message.status ===
-                  "sent") && (
-                <CheckCheck className="size-3" />
-              )}
+                  "sending" && (
+                  <Clock3 className="size-3" />
+                )}
 
-            {isUser &&
-              message.status ===
-                "error" && (
-                <CircleAlert className="size-3 text-red-200" />
-              )}
+              {isUser &&
+                (!message.status ||
+                  message.status ===
+                    "sent") && (
+                  <CheckCheck className="size-3" />
+                )}
+
+              {isUser &&
+                message.status ===
+                  "error" && (
+                  <CircleAlert className="size-3 text-red-200" />
+                )}
+            </div>
           </div>
         </div>
 
-        {message.status === "error" && (
+        {message.status ===
+          "error" && (
           <p className="mt-1 text-right text-[11px] text-red-300">
             Message was not sent.
           </p>

@@ -1,9 +1,11 @@
 import mongoose from "mongoose";
-import type { NextRequest } from "next/server";
+import type {
+  NextRequest,
+} from "next/server";
 import { NextResponse } from "next/server";
 
 import { connectToDatabase } from "@/lib/db";
-import { getOpenAIClient } from "@/lib/openai";
+import { getGeminiClient } from "@/lib/gemini";
 import { sessionIdSchema } from "@/lib/validators";
 import { Conversation } from "@/models/Conversation";
 import { Message } from "@/models/Message";
@@ -22,31 +24,37 @@ async function validateRequest(
   request: NextRequest,
   context: RouteContext,
 ) {
-  const { conversationId } =
-    await context.params;
+  const {
+    conversationId,
+  } = await context.params;
 
   const sessionId =
-    request.nextUrl.searchParams.get(
-      "sessionId",
-    );
+    request.nextUrl
+      .searchParams.get(
+        "sessionId",
+      );
 
   const sessionValidation =
-    sessionIdSchema.safeParse(sessionId);
+    sessionIdSchema.safeParse(
+      sessionId,
+    );
 
   if (!sessionValidation.success) {
     return {
       valid: false as const,
 
-      response: NextResponse.json(
-        {
-          success: false,
-          error:
-            "A valid browser session ID is required.",
-        },
-        {
-          status: 400,
-        },
-      ),
+      response:
+        NextResponse.json(
+          {
+            success: false,
+
+            error:
+              "A valid browser session ID is required.",
+          },
+          {
+            status: 400,
+          },
+        ),
     };
   }
 
@@ -58,23 +66,26 @@ async function validateRequest(
     return {
       valid: false as const,
 
-      response: NextResponse.json(
-        {
-          success: false,
-          error:
-            "The conversation ID is invalid.",
-        },
-        {
-          status: 400,
-        },
-      ),
+      response:
+        NextResponse.json(
+          {
+            success: false,
+
+            error:
+              "The conversation ID is invalid.",
+          },
+          {
+            status: 400,
+          },
+        ),
     };
   }
 
   return {
     valid: true as const,
     conversationId,
-    sessionId: sessionValidation.data,
+    sessionId:
+      sessionValidation.data,
   };
 }
 
@@ -97,14 +108,18 @@ export async function GET(
 
     const conversation =
       await Conversation.findOne({
-        _id: validation.conversationId,
-        sessionId: validation.sessionId,
+        _id:
+          validation.conversationId,
+
+        sessionId:
+          validation.sessionId,
       }).lean();
 
     if (!conversation) {
       return NextResponse.json(
         {
           success: false,
+
           error:
             "The conversation was not found.",
         },
@@ -114,23 +129,26 @@ export async function GET(
       );
     }
 
-    const messages = await Message.find({
-      conversationId:
-        validation.conversationId,
+    const messages =
+      await Message.find({
+        conversationId:
+          validation.conversationId,
 
-      sessionId: validation.sessionId,
-    })
-      .sort({
-        createdAt: 1,
-        _id: 1,
+        sessionId:
+          validation.sessionId,
       })
-      .lean();
+        .sort({
+          createdAt: 1,
+          _id: 1,
+        })
+        .lean();
 
     const attachmentIds = [
       ...new Set(
         messages.flatMap(
           (message) =>
-            message.attachmentIds || [],
+            message.attachmentIds ||
+            [],
         ),
       ),
     ];
@@ -139,7 +157,8 @@ export async function GET(
       attachmentIds.length > 0
         ? await Upload.find({
             _id: {
-              $in: attachmentIds,
+              $in:
+                attachmentIds,
             },
 
             sessionId:
@@ -149,78 +168,107 @@ export async function GET(
           }).lean()
         : [];
 
-    const uploadMap = new Map(
-      uploads.map((upload) => [
-        upload._id.toString(),
-        upload,
-      ]),
-    );
+    const uploadMap =
+      new Map(
+        uploads.map(
+          (upload) => [
+            upload._id.toString(),
+            upload,
+          ],
+        ),
+      );
 
     return NextResponse.json(
       {
         success: true,
 
         conversation: {
-          id: conversation._id.toString(),
-          title: conversation.title,
+          id:
+            conversation._id.toString(),
+
+          title:
+            conversation.title,
+
           preview:
             conversation.lastMessage,
+
           messageCount:
             conversation.messageCount,
+
           createdAt:
             conversation.createdAt.toISOString(),
+
           updatedAt:
             conversation.updatedAt.toISOString(),
         },
 
-        messages: messages.map(
-          (message) => ({
-            id: message._id.toString(),
+        messages:
+          messages.map(
+            (message) => ({
+              id:
+                message._id.toString(),
 
-            conversationId:
-              message.conversationId.toString(),
+              conversationId:
+                message.conversationId.toString(),
 
-            role: message.role,
-            content: message.content,
+              role:
+                message.role,
 
-            attachments: (
-              message.attachmentIds || []
-            )
-              .map((attachmentId) =>
-                uploadMap.get(
-                  attachmentId,
-                ),
+              content:
+                message.content,
+
+              attachments: (
+                message
+                  .attachmentIds ||
+                []
               )
-              .filter(Boolean)
-              .map((upload) => ({
-                id:
-                  upload!._id.toString(),
+                .map(
+                  (
+                    attachmentId,
+                  ) =>
+                    uploadMap.get(
+                      attachmentId,
+                    ),
+                )
+                .filter(
+                  (
+                    upload,
+                  ) =>
+                    Boolean(upload),
+                )
+                .map(
+                  (upload) => ({
+                    id:
+                      upload!._id.toString(),
 
-                name:
-                  upload!.originalName,
+                    name:
+                      upload!.originalName,
 
-                mimeType:
-                  upload!.mimeType,
+                    mimeType:
+                      upload!.mimeType,
 
-                sizeBytes:
-                  upload!.sizeBytes,
+                    sizeBytes:
+                      upload!.sizeBytes,
 
-                kind: upload!.kind,
+                    kind:
+                      upload!.kind,
 
-                createdAt:
-                  upload!.createdAt.toISOString(),
-              })),
+                    createdAt:
+                      upload!.createdAt.toISOString(),
+                  }),
+                ),
 
-            createdAt:
-              message.createdAt.toISOString(),
+              createdAt:
+                message.createdAt.toISOString(),
 
-            status: "sent",
-          }),
-        ),
+              status: "sent",
+            }),
+          ),
       },
       {
         headers: {
-          "Cache-Control": "no-store",
+          "Cache-Control":
+            "no-store",
         },
       },
     );
@@ -233,6 +281,7 @@ export async function GET(
     return NextResponse.json(
       {
         success: false,
+
         error:
           "The conversation could not be loaded.",
       },
@@ -262,7 +311,8 @@ export async function DELETE(
 
     const conversation =
       await Conversation.findOne({
-        _id: validation.conversationId,
+        _id:
+          validation.conversationId,
 
         sessionId:
           validation.sessionId,
@@ -272,6 +322,7 @@ export async function DELETE(
       return NextResponse.json(
         {
           success: false,
+
           error:
             "The conversation was not found.",
         },
@@ -281,35 +332,45 @@ export async function DELETE(
       );
     }
 
-    const uploads = await Upload.find({
-      conversationId:
-        validation.conversationId,
+    const uploads =
+      await Upload.find({
+        conversationId:
+          validation.conversationId,
 
-      sessionId:
-        validation.sessionId,
-    }).lean();
+        sessionId:
+          validation.sessionId,
+      }).lean();
 
     if (uploads.length > 0) {
       try {
-        const openAI = getOpenAIClient();
+        const gemini =
+          getGeminiClient();
 
         const deletionResults =
           await Promise.allSettled(
-            uploads.map((upload) =>
-              openAI.files.delete(
-                upload.openAIFileId,
+            uploads
+              .filter(
+                (upload) =>
+                  Boolean(
+                    upload.providerFileName,
+                  ),
+              )
+              .map((upload) =>
+                gemini.files.delete({
+                  name:
+                    upload.providerFileName,
+                }),
               ),
-            ),
           );
 
         deletionResults.forEach(
-          (result, index) => {
+          (result) => {
             if (
               result.status ===
               "rejected"
             ) {
               console.error(
-                `Could not delete OpenAI file ${uploads[index].openAIFileId}:`,
+                "Gemini file cleanup failed:",
                 result.reason,
               );
             }
@@ -317,7 +378,7 @@ export async function DELETE(
         );
       } catch (error) {
         console.error(
-          "OpenAI conversation file cleanup error:",
+          "Gemini conversation cleanup error:",
           error,
         );
       }
@@ -341,7 +402,8 @@ export async function DELETE(
       }),
 
       Conversation.deleteOne({
-        _id: validation.conversationId,
+        _id:
+          validation.conversationId,
 
         sessionId:
           validation.sessionId,
@@ -363,6 +425,7 @@ export async function DELETE(
     return NextResponse.json(
       {
         success: false,
+
         error:
           "The conversation could not be deleted.",
       },

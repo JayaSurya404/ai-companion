@@ -7,16 +7,31 @@ import {
   Camera,
   Menu,
   Sparkles,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 
 interface ChatHeaderProps {
   title: string;
+
+  voiceRepliesEnabled: boolean;
+  isSpeechActive: boolean;
+
   onOpenSidebar: () => void;
+
+  onToggleVoiceReplies:
+    () => void;
+
+  onStopSpeech: () => void;
 }
 
 export function ChatHeader({
   title,
+  voiceRepliesEnabled,
+  isSpeechActive,
   onOpenSidebar,
+  onToggleVoiceReplies,
+  onStopSpeech,
 }: ChatHeaderProps) {
   return (
     <header className="flex min-h-20 items-center justify-between gap-3 border-b border-white/10 bg-slate-950/70 px-3 backdrop-blur-2xl sm:px-5">
@@ -60,6 +75,45 @@ export function ChatHeader({
       </div>
 
       <div className="flex items-center gap-2">
+        {isSpeechActive && (
+          <button
+            type="button"
+            onClick={onStopSpeech}
+            aria-label="Stop Nova voice"
+            className="flex size-10 items-center justify-center rounded-xl border border-red-400/20 bg-red-500/10 text-red-200 transition hover:bg-red-500/20"
+          >
+            <VolumeX className="size-5" />
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={
+            onToggleVoiceReplies
+          }
+          aria-label={
+            voiceRepliesEnabled
+              ? "Disable automatic voice replies"
+              : "Enable automatic voice replies"
+          }
+          title={
+            voiceRepliesEnabled
+              ? "Automatic voice replies are enabled"
+              : "Automatic voice replies are disabled"
+          }
+          className={
+            voiceRepliesEnabled
+              ? "flex size-10 items-center justify-center rounded-xl border border-fuchsia-400/30 bg-fuchsia-500/15 text-fuchsia-200 transition hover:bg-fuchsia-500/25"
+              : "flex size-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-400 transition hover:bg-white/10 hover:text-white"
+          }
+        >
+          {voiceRepliesEnabled ? (
+            <Volume2 className="size-5" />
+          ) : (
+            <VolumeX className="size-5" />
+          )}
+        </button>
+
         <Link
           href="/camera"
           aria-label="Open Live Camera AI"

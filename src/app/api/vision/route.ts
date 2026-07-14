@@ -1,10 +1,9 @@
-import OpenAI from "openai";
 import { NextResponse } from "next/server";
 
 import {
-  getOpenAIClient,
-  getOpenAIVisionModel,
-} from "@/lib/openai";
+  getGeminiClient,
+  getGeminiVisionModel,
+} from "@/lib/gemini";
 import { COMPANION_SYSTEM_PROMPT } from "@/lib/prompts";
 import { visionRequestSchema } from "@/lib/validators";
 
@@ -18,32 +17,112 @@ function calculateBase64Size(
   base64Data: string,
 ): number {
   const normalizedData =
-    base64Data.replace(/\s/g, "");
+    base64Data.replace(
+      /\s/g,
+      "",
+    );
 
   const paddingLength =
-    normalizedData.endsWith("==")
+    normalizedData.endsWith(
+      "==",
+    )
       ? 2
-      : normalizedData.endsWith("=")
+      : normalizedData.endsWith(
+            "=",
+          )
         ? 1
         : 0;
 
   return (
     Math.floor(
-      (normalizedData.length * 3) / 4,
+      (normalizedData.length *
+        3) /
+        4,
     ) - paddingLength
   );
 }
 
-export async function POST(request: Request) {
+function getVisionError(
+  error: unknown,
+): {
+  status: number;
+  message: string;
+} {
+  if (!(error instanceof Error)) {
+    return {
+      status: 500,
+
+      message:
+        "The image could not be analyzed.",
+    };
+  }
+
+  if (
+    error.message.includes(
+      "GEMINI_API_KEY",
+    )
+  ) {
+    return {
+      status: 503,
+
+      message:
+        "Gemini is not configured. Add GEMINI_API_KEY to .env.local.",
+    };
+  }
+
+  const apiError =
+    error as Error & {
+      status?: number;
+      code?: number;
+    };
+
+  const status =
+    apiError.status ||
+    apiError.code;
+
+  if (
+    status === 401 ||
+    status === 403
+  ) {
+    return {
+      status,
+
+      message:
+        "Gemini rejected the API key.",
+    };
+  }
+
+  if (status === 429) {
+    return {
+      status: 429,
+
+      message:
+        "The Gemini free-tier quota was reached. Try again later.",
+    };
+  }
+
+  return {
+    status: 500,
+
+    message:
+      "The image could not be analyzed.",
+  };
+}
+
+export async function POST(
+  request: Request,
+) {
   try {
     let body: unknown;
 
     try {
-      body = await request.json();
+      body =
+        await request.json();
     } catch {
       return NextResponse.json(
         {
           success: false,
+
           error:
             "The vision request is not valid JSON.",
         },
@@ -54,14 +133,18 @@ export async function POST(request: Request) {
     }
 
     const validationResult =
-      visionRequestSchema.safeParse(body);
+      visionRequestSchema.safeParse(
+        body,
+      );
 
     if (!validationResult.success) {
       return NextResponse.json(
         {
           success: false,
+
           error:
-            validationResult.error.issues[0]
+            validationResult
+              .error.issues[0]
               ?.message ||
             "The vision request is invalid.",
         },
@@ -85,6 +168,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           success: false,
+
           error:
             "The image must be a PNG, JPEG or WebP Base64 data URL.",
         },
@@ -94,18 +178,31 @@ export async function POST(request: Request) {
       );
     }
 
-    const base64Data = imageMatch[2];
+    const mimeType =
+      imageMatch[1];
+
+    const base64Data =
+      imageMatch[2].replace(
+        /\s/g,
+        "",
+      );
 
     const imageSizeBytes =
-      calculateBase64Size(base64Data);
+      calculateBase64Size(
+        base64Data,
+      );
 
     const maximumImageSize =
       10 * 1024 * 1024;
 
-    if (imageSizeBytes > maximumImageSize) {
+    if (
+      imageSizeBytes >
+      maximumImageSize
+    ) {
       return NextResponse.json(
         {
           success: false,
+
           error:
             "The captured image exceeds the 10 MB application limit.",
         },
@@ -115,99 +212,82 @@ export async function POST(request: Request) {
       );
     }
 
-    const openAI = getOpenAIClient();
+    const gemini =
+      getGeminiClient();
 
-    const input:
-      OpenAI.Responses.ResponseInput = [
-      {
-        role: "user",
+    const interaction =
+      await gemini.interactions.create({
+        model:
+          getGeminiVisionModel(),
 
-        content: [
+        system_instruction: `
+${COMPANION_SYSTEM_PROMPT}
+
+You are analyzing a real image or camera frame.
+Answer only using details that are actually visible.
+Clearly explain when something cannot be determined from the image.
+        `.trim(),
+
+        input: [
           {
-            type: "input_text",
+            type: "text",
             text: question,
           },
 
           {
-            type: "input_image",
-            image_url: imageDataUrl,
-            detail: "auto",
+            type: "image",
+
+            data:
+              base64Data,
+
+            mime_type:
+              mimeType,
           },
         ],
-      },
-    ];
 
-    const response =
-      await openAI.responses.create({
-        model: getOpenAIVisionModel(),
+        generation_config: {
+          temperature: 0.45,
+          thinking_level: "low",
+        },
 
-        instructions: `
-${COMPANION_SYSTEM_PROMPT}
-
-You are currently analyzing a real image or camera frame.
-Answer only using details that are actually visible in the supplied image.
-Clearly say when something cannot be determined from the image.
-        `.trim(),
-
-        input,
-        max_output_tokens: 800,
         store: false,
       });
 
     const answer =
-      response.output_text.trim();
+      String(
+        interaction.output_text ||
+          "",
+      ).trim();
 
     if (!answer) {
       throw new Error(
-        "OpenAI returned an empty vision response.",
+        "Gemini returned an empty vision response.",
       );
     }
 
     return NextResponse.json({
       success: true,
+      provider: "gemini",
       answer,
     });
   } catch (error) {
-    console.error("Vision API error:", error);
+    console.error(
+      "Gemini Vision API error:",
+      error,
+    );
 
-    const apiError = error as Error & {
-      status?: number;
-    };
-
-    if (apiError.status === 401) {
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            "OpenAI rejected the API key.",
-        },
-        {
-          status: 401,
-        },
-      );
-    }
-
-    if (apiError.status === 429) {
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            "The OpenAI usage or rate limit was reached.",
-        },
-        {
-          status: 429,
-        },
-      );
-    }
+    const safeError =
+      getVisionError(error);
 
     return NextResponse.json(
       {
         success: false,
         error:
-          "The image could not be analyzed.",
+          safeError.message,
       },
       {
-        status: 500,
+        status:
+          safeError.status,
       },
     );
   }

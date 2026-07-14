@@ -8,6 +8,7 @@ import {
 import {
   CircleAlert,
   Info,
+  Volume2,
   X,
 } from "lucide-react";
 
@@ -15,6 +16,7 @@ import { ChatComposer } from "@/components/chat/chat-composer";
 import { ChatHeader } from "@/components/chat/chat-header";
 import { ChatMessageList } from "@/components/chat/chat-message-list";
 import { ConversationSidebar } from "@/components/chat/conversation-sidebar";
+import { useSpeechPlayer } from "@/hooks/use-speech-player";
 import { getOrCreateBrowserSessionId } from "@/lib/browser-session";
 import type {
   ChatApiResponse,
@@ -28,7 +30,11 @@ import type {
 import {
   CLIENT_MAX_UPLOAD_SIZE_MB,
   MAX_ATTACHMENTS_PER_MESSAGE,
+  type MessageSpeechState,
 } from "@/types/media";
+
+const VOICE_PREFERENCE_KEY =
+  "ai-companion-auto-voice";
 
 async function readErrorMessage(
   response: Response,
@@ -55,31 +61,48 @@ export function ChatLayout() {
   const [
     conversations,
     setConversations,
-  ] = useState<ConversationSummary[]>([]);
+  ] = useState<
+    ConversationSummary[]
+  >([]);
 
   const [
     selectedConversationId,
     setSelectedConversationId,
-  ] = useState<string | null>(null);
+  ] = useState<
+    string | null
+  >(null);
 
-  const [messages, setMessages] =
-    useState<ChatMessage[]>([]);
+  const [
+    messages,
+    setMessages,
+  ] = useState<
+    ChatMessage[]
+  >([]);
 
   const [
     pendingAttachments,
     setPendingAttachments,
-  ] = useState<ChatAttachment[]>([]);
+  ] = useState<
+    ChatAttachment[]
+  >([]);
 
   const previewUrlsReference =
-    useRef<Set<string>>(new Set());
+    useRef<Set<string>>(
+      new Set(),
+    );
 
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] =
+    useState("");
 
-  const [isSending, setIsSending] =
-    useState(false);
+  const [
+    isSending,
+    setIsSending,
+  ] = useState(false);
 
-  const [isUploading, setIsUploading] =
-    useState(false);
+  const [
+    isUploading,
+    setIsUploading,
+  ] = useState(false);
 
   const [
     isLoadingConversations,
@@ -96,17 +119,56 @@ export function ChatLayout() {
     setIsMobileSidebarOpen,
   ] = useState(false);
 
-  const [errorMessage, setErrorMessage] =
-    useState("");
+  const [
+    errorMessage,
+    setErrorMessage,
+  ] = useState("");
 
-  const [noticeMessage, setNoticeMessage] =
-    useState("");
+  const [
+    noticeMessage,
+    setNoticeMessage,
+  ] = useState("");
+
+  const [
+    voiceRepliesEnabled,
+    setVoiceRepliesEnabled,
+  ] = useState(false);
+
+  const [
+    speakingMessageId,
+    setSpeakingMessageId,
+  ] = useState<
+    string | null
+  >(null);
+
+  const speechPlayer =
+    useSpeechPlayer({
+      onEnded: () => {
+        setSpeakingMessageId(
+          null,
+        );
+      },
+    });
+
+  useEffect(() => {
+    const savedPreference =
+      window.localStorage.getItem(
+        VOICE_PREFERENCE_KEY,
+      );
+
+    setVoiceRepliesEnabled(
+      savedPreference ===
+        "true",
+    );
+  }, []);
 
   useEffect(() => {
     return () => {
       previewUrlsReference.current.forEach(
         (previewUrl) => {
-          URL.revokeObjectURL(previewUrl);
+          URL.revokeObjectURL(
+            previewUrl,
+          );
         },
       );
 
@@ -125,22 +187,31 @@ export function ChatLayout() {
         return;
       }
 
-      setSessionId(browserSessionId);
-      setIsLoadingConversations(true);
+      setSessionId(
+        browserSessionId,
+      );
+
+      setIsLoadingConversations(
+        true,
+      );
 
       try {
-        const response = await fetch(
-          `/api/history?sessionId=${encodeURIComponent(
-            browserSessionId,
-          )}`,
-          {
-            cache: "no-store",
-          },
-        );
+        const response =
+          await fetch(
+            `/api/history?sessionId=${encodeURIComponent(
+              browserSessionId,
+            )}`,
+            {
+              cache:
+                "no-store",
+            },
+          );
 
         if (!response.ok) {
           throw new Error(
-            await readErrorMessage(response),
+            await readErrorMessage(
+              response,
+            ),
           );
         }
 
@@ -156,14 +227,19 @@ export function ChatLayout() {
         );
 
         const latestConversation =
-          result.conversations[0];
+          result
+            .conversations[0];
 
-        if (latestConversation) {
+        if (
+          latestConversation
+        ) {
           setSelectedConversationId(
             latestConversation.id,
           );
 
-          setIsLoadingMessages(true);
+          setIsLoadingMessages(
+            true,
+          );
 
           const messageResponse =
             await fetch(
@@ -171,11 +247,14 @@ export function ChatLayout() {
                 browserSessionId,
               )}`,
               {
-                cache: "no-store",
+                cache:
+                  "no-store",
               },
             );
 
-          if (!messageResponse.ok) {
+          if (
+            !messageResponse.ok
+          ) {
             throw new Error(
               await readErrorMessage(
                 messageResponse,
@@ -195,7 +274,8 @@ export function ChatLayout() {
       } catch (error) {
         if (!cancelled) {
           setErrorMessage(
-            error instanceof Error
+            error instanceof
+            Error
               ? error.message
               : "Chat history could not be loaded.",
           );
@@ -206,7 +286,9 @@ export function ChatLayout() {
             false,
           );
 
-          setIsLoadingMessages(false);
+          setIsLoadingMessages(
+            false,
+          );
         }
       }
     }
@@ -225,7 +307,9 @@ export function ChatLayout() {
       return;
     }
 
-    URL.revokeObjectURL(previewUrl);
+    URL.revokeObjectURL(
+      previewUrl,
+    );
 
     previewUrlsReference.current.delete(
       previewUrl,
@@ -244,6 +328,96 @@ export function ChatLayout() {
     setPendingAttachments([]);
   }
 
+  function stopSpeech() {
+    speechPlayer.stop();
+
+    setSpeakingMessageId(
+      null,
+    );
+  }
+
+  async function speakMessage(
+    message: ChatMessage,
+  ): Promise<void> {
+    if (
+      message.role !==
+        "assistant" ||
+      !message.content.trim()
+    ) {
+      return;
+    }
+
+    if (
+      speakingMessageId ===
+      message.id
+    ) {
+      if (
+        speechPlayer.isPaused
+      ) {
+        speechPlayer.resume();
+      } else if (
+        speechPlayer.isSpeaking
+      ) {
+        speechPlayer.pause();
+      }
+
+      return;
+    }
+
+    stopSpeech();
+
+    setSpeakingMessageId(
+      message.id,
+    );
+
+    try {
+      await speechPlayer.play(
+        message.content,
+      );
+    } catch (error) {
+      setSpeakingMessageId(
+        null,
+      );
+
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Nova's voice could not be played.",
+      );
+    }
+  }
+
+  function getMessageSpeechState(
+    messageId: string,
+  ): MessageSpeechState {
+    if (
+      speakingMessageId !==
+      messageId
+    ) {
+      return "idle";
+    }
+
+    if (
+      speechPlayer.isLoading
+    ) {
+      return "loading";
+    }
+
+    if (
+      speechPlayer.isPaused
+    ) {
+      return "paused";
+    }
+
+    if (
+      speechPlayer.isSpeaking
+    ) {
+      return "speaking";
+    }
+
+    return "idle";
+  }
+
   async function loadConversation(
     conversationId: string,
   ) {
@@ -251,37 +425,50 @@ export function ChatLayout() {
       return;
     }
 
+    stopSpeech();
     clearPendingAttachments();
 
     setSelectedConversationId(
       conversationId,
     );
 
-    setIsMobileSidebarOpen(false);
-    setIsLoadingMessages(true);
+    setIsMobileSidebarOpen(
+      false,
+    );
+
+    setIsLoadingMessages(
+      true,
+    );
+
     setErrorMessage("");
     setNoticeMessage("");
 
     try {
-      const response = await fetch(
-        `/api/history/${conversationId}?sessionId=${encodeURIComponent(
-          sessionId,
-        )}`,
-        {
-          cache: "no-store",
-        },
-      );
+      const response =
+        await fetch(
+          `/api/history/${conversationId}?sessionId=${encodeURIComponent(
+            sessionId,
+          )}`,
+          {
+            cache:
+              "no-store",
+          },
+        );
 
       if (!response.ok) {
         throw new Error(
-          await readErrorMessage(response),
+          await readErrorMessage(
+            response,
+          ),
         );
       }
 
       const result =
         (await response.json()) as ConversationMessagesResponse;
 
-      setMessages(result.messages);
+      setMessages(
+        result.messages,
+      );
     } catch (error) {
       setErrorMessage(
         error instanceof Error
@@ -289,19 +476,28 @@ export function ChatLayout() {
           : "The conversation could not be loaded.",
       );
     } finally {
-      setIsLoadingMessages(false);
+      setIsLoadingMessages(
+        false,
+      );
     }
   }
 
   function createNewConversation() {
+    stopSpeech();
     clearPendingAttachments();
 
-    setSelectedConversationId(null);
+    setSelectedConversationId(
+      null,
+    );
+
     setMessages([]);
     setDraft("");
     setErrorMessage("");
     setNoticeMessage("");
-    setIsMobileSidebarOpen(false);
+
+    setIsMobileSidebarOpen(
+      false,
+    );
   }
 
   async function deleteConversation(
@@ -314,15 +510,17 @@ export function ChatLayout() {
     const conversation =
       conversations.find(
         (item) =>
-          item.id === conversationId,
+          item.id ===
+          conversationId,
       );
 
-    const confirmed = window.confirm(
-      `Delete "${
-        conversation?.title ||
-        "this conversation"
-      }"?`,
-    );
+    const confirmed =
+      window.confirm(
+        `Delete "${
+          conversation?.title ||
+          "this conversation"
+        }"?`,
+      );
 
     if (!confirmed) {
       return;
@@ -331,26 +529,32 @@ export function ChatLayout() {
     setErrorMessage("");
 
     try {
-      const response = await fetch(
-        `/api/history/${conversationId}?sessionId=${encodeURIComponent(
-          sessionId,
-        )}`,
-        {
-          method: "DELETE",
-        },
-      );
+      const response =
+        await fetch(
+          `/api/history/${conversationId}?sessionId=${encodeURIComponent(
+            sessionId,
+          )}`,
+          {
+            method:
+              "DELETE",
+          },
+        );
 
       if (!response.ok) {
         throw new Error(
-          await readErrorMessage(response),
+          await readErrorMessage(
+            response,
+          ),
         );
       }
 
-      setConversations((current) =>
-        current.filter(
-          (item) =>
-            item.id !== conversationId,
-        ),
+      setConversations(
+        (current) =>
+          current.filter(
+            (item) =>
+              item.id !==
+              conversationId,
+          ),
       );
 
       if (
@@ -371,15 +575,20 @@ export function ChatLayout() {
   async function uploadFiles(
     selectedFiles: File[],
   ) {
-    if (!sessionId || isUploading) {
+    if (
+      !sessionId ||
+      isUploading
+    ) {
       return;
     }
 
-    const availableAttachmentSlots =
+    const availableSlots =
       MAX_ATTACHMENTS_PER_MESSAGE -
       pendingAttachments.length;
 
-    if (availableAttachmentSlots <= 0) {
+    if (
+      availableSlots <= 0
+    ) {
       setErrorMessage(
         `A message can contain a maximum of ${MAX_ATTACHMENTS_PER_MESSAGE} attachments.`,
       );
@@ -390,23 +599,23 @@ export function ChatLayout() {
     const filesToUpload =
       selectedFiles.slice(
         0,
-        availableAttachmentSlots,
+        availableSlots,
       );
 
     if (
       selectedFiles.length >
-      availableAttachmentSlots
+      availableSlots
     ) {
       setNoticeMessage(
-        `Only ${availableAttachmentSlots} more attachment${
-          availableAttachmentSlots === 1
+        `Only ${availableSlots} more attachment${
+          availableSlots === 1
             ? ""
             : "s"
         } can be added.`,
       );
     }
 
-    const maximumClientSizeBytes =
+    const maximumSize =
       CLIENT_MAX_UPLOAD_SIZE_MB *
       1024 *
       1024;
@@ -415,15 +624,20 @@ export function ChatLayout() {
     setErrorMessage("");
 
     const uploadedAttachments:
-      ChatAttachment[] = [];
+      ChatAttachment[] =
+      [];
 
-    const uploadErrors: string[] = [];
+    const uploadErrors:
+      string[] = [];
 
     try {
-      for (const file of filesToUpload) {
+      for (
+        const file of
+        filesToUpload
+      ) {
         if (
           file.size >
-          maximumClientSizeBytes
+          maximumSize
         ) {
           uploadErrors.push(
             `${file.name} exceeds ${CLIENT_MAX_UPLOAD_SIZE_MB} MB.`,
@@ -432,22 +646,29 @@ export function ChatLayout() {
           continue;
         }
 
-        const formData = new FormData();
+        const formData =
+          new FormData();
 
         formData.append(
           "sessionId",
           sessionId,
         );
 
-        formData.append("file", file);
-
-        const response = await fetch(
-          "/api/upload",
-          {
-            method: "POST",
-            body: formData,
-          },
+        formData.append(
+          "file",
+          file,
         );
+
+        const response =
+          await fetch(
+            "/api/upload",
+            {
+              method:
+                "POST",
+              body:
+                formData,
+            },
+          );
 
         const result =
           (await response.json()) as UploadApiResponse;
@@ -470,40 +691,51 @@ export function ChatLayout() {
           | undefined;
 
         if (
-          result.attachment.kind ===
-          "image"
+          result.attachment
+            .kind === "image"
         ) {
           previewUrl =
-            URL.createObjectURL(file);
+            URL.createObjectURL(
+              file,
+            );
 
           previewUrlsReference.current.add(
             previewUrl,
           );
         }
 
-        uploadedAttachments.push({
-          ...result.attachment,
-          previewUrl,
-        });
-      }
-
-      if (
-        uploadedAttachments.length > 0
-      ) {
-        setPendingAttachments(
-          (current) => [
-            ...current,
-            ...uploadedAttachments,
-          ].slice(
-            0,
-            MAX_ATTACHMENTS_PER_MESSAGE,
-          ),
+        uploadedAttachments.push(
+          {
+            ...result.attachment,
+            previewUrl,
+          },
         );
       }
 
-      if (uploadErrors.length > 0) {
+      if (
+        uploadedAttachments.length >
+        0
+      ) {
+        setPendingAttachments(
+          (current) =>
+            [
+              ...current,
+              ...uploadedAttachments,
+            ].slice(
+              0,
+              MAX_ATTACHMENTS_PER_MESSAGE,
+            ),
+        );
+      }
+
+      if (
+        uploadErrors.length >
+        0
+      ) {
         setErrorMessage(
-          uploadErrors.join(" "),
+          uploadErrors.join(
+            " ",
+          ),
         );
       }
     } catch (error) {
@@ -523,18 +755,21 @@ export function ChatLayout() {
     const attachment =
       pendingAttachments.find(
         (item) =>
-          item.id === attachmentId,
+          item.id ===
+          attachmentId,
       );
 
     if (!attachment) {
       return;
     }
 
-    setPendingAttachments((current) =>
-      current.filter(
-        (item) =>
-          item.id !== attachmentId,
-      ),
+    setPendingAttachments(
+      (current) =>
+        current.filter(
+          (item) =>
+            item.id !==
+            attachmentId,
+        ),
     );
 
     revokePreview(
@@ -542,37 +777,43 @@ export function ChatLayout() {
     );
 
     try {
-      const response = await fetch(
-        `/api/upload?uploadId=${encodeURIComponent(
-          attachmentId,
-        )}&sessionId=${encodeURIComponent(
-          sessionId,
-        )}`,
-        {
-          method: "DELETE",
-        },
-      );
+      const response =
+        await fetch(
+          `/api/upload?uploadId=${encodeURIComponent(
+            attachmentId,
+          )}&sessionId=${encodeURIComponent(
+            sessionId,
+          )}`,
+          {
+            method:
+              "DELETE",
+          },
+        );
 
       if (!response.ok) {
         throw new Error(
-          await readErrorMessage(response),
+          await readErrorMessage(
+            response,
+          ),
         );
       }
     } catch (error) {
       setErrorMessage(
         error instanceof Error
           ? error.message
-          : "The attachment could not be removed from the server.",
+          : "The attachment could not be removed.",
       );
     }
   }
 
   async function sendMessage() {
-    const messageText = draft.trim();
+    const messageText =
+      draft.trim();
 
-    const attachmentSnapshot = [
-      ...pendingAttachments,
-    ];
+    const attachmentSnapshot =
+      [
+        ...pendingAttachments,
+      ];
 
     if (
       (!messageText &&
@@ -585,19 +826,23 @@ export function ChatLayout() {
       return;
     }
 
+    stopSpeech();
+
     const temporaryMessageId =
       `temporary-${Date.now()}`;
 
     const optimisticMessage:
       ChatMessage = {
-      id: temporaryMessageId,
+      id:
+        temporaryMessageId,
 
       conversationId:
         selectedConversationId ||
         "pending",
 
       role: "user",
-      content: messageText,
+      content:
+        messageText,
 
       attachments:
         attachmentSnapshot,
@@ -608,10 +853,12 @@ export function ChatLayout() {
       status: "sending",
     };
 
-    setMessages((current) => [
-      ...current,
-      optimisticMessage,
-    ]);
+    setMessages(
+      (current) => [
+        ...current,
+        optimisticMessage,
+      ],
+    );
 
     setDraft("");
     setIsSending(true);
@@ -619,32 +866,38 @@ export function ChatLayout() {
     setNoticeMessage("");
 
     try {
-      const response = await fetch(
-        "/api/chat",
-        {
-          method: "POST",
+      const response =
+        await fetch(
+          "/api/chat",
+          {
+            method:
+              "POST",
 
-          headers: {
-            "Content-Type":
-              "application/json",
+            headers: {
+              "Content-Type":
+                "application/json",
+            },
+
+            body:
+              JSON.stringify({
+                sessionId,
+
+                conversationId:
+                  selectedConversationId,
+
+                message:
+                  messageText,
+
+                attachmentIds:
+                  attachmentSnapshot.map(
+                    (
+                      attachment,
+                    ) =>
+                      attachment.id,
+                  ),
+              }),
           },
-
-          body: JSON.stringify({
-            sessionId,
-
-            conversationId:
-              selectedConversationId,
-
-            message: messageText,
-
-            attachmentIds:
-              attachmentSnapshot.map(
-                (attachment) =>
-                  attachment.id,
-              ),
-          }),
-        },
-      );
+        );
 
       const result =
         (await response.json()) as ChatApiResponse;
@@ -668,42 +921,80 @@ export function ChatLayout() {
         },
       );
 
-      setPendingAttachments([]);
+      setPendingAttachments(
+        [],
+      );
 
       setSelectedConversationId(
         result.conversation.id,
       );
 
-      setMessages((current) => [
-        ...current.filter(
-          (message) =>
-            message.id !==
-            temporaryMessageId,
-        ),
+      setMessages(
+        (current) => [
+          ...current.filter(
+            (message) =>
+              message.id !==
+              temporaryMessageId,
+          ),
 
-        result.userMessage,
-        result.assistantMessage,
-      ]);
-
-      setConversations((current) => [
-        result.conversation,
-
-        ...current.filter(
-          (conversation) =>
-            conversation.id !==
-            result.conversation.id,
-        ),
-      ]);
-    } catch (error) {
-      setMessages((current) =>
-        current.filter(
-          (message) =>
-            message.id !==
-            temporaryMessageId,
-        ),
+          result.userMessage,
+          result.assistantMessage,
+        ],
       );
 
-      setDraft(messageText);
+      setConversations(
+        (current) => [
+          result.conversation,
+
+          ...current.filter(
+            (conversation) =>
+              conversation.id !==
+              result.conversation.id,
+          ),
+        ],
+      );
+
+      if (
+        voiceRepliesEnabled
+      ) {
+        setSpeakingMessageId(
+          result.assistantMessage.id,
+        );
+
+        try {
+          await speechPlayer.play(
+            result
+              .assistantMessage
+              .content,
+          );
+        } catch (
+          voiceError
+        ) {
+          setSpeakingMessageId(
+            null,
+          );
+
+          setNoticeMessage(
+            voiceError instanceof
+            Error
+              ? voiceError.message
+              : "Nova's voice could not be played.",
+          );
+        }
+      }
+    } catch (error) {
+      setMessages(
+        (current) =>
+          current.filter(
+            (message) =>
+              message.id !==
+              temporaryMessageId,
+          ),
+      );
+
+      setDraft(
+        messageText,
+      );
 
       setErrorMessage(
         error instanceof Error
@@ -715,14 +1006,28 @@ export function ChatLayout() {
     }
   }
 
-  function showUnavailableFeature(
-    feature: string,
-  ) {
-    setNoticeMessage(
-      `${feature} will be connected in the voice phase.`,
+  function toggleVoiceReplies() {
+    const nextValue =
+      !voiceRepliesEnabled;
+
+    setVoiceRepliesEnabled(
+      nextValue,
     );
 
-    setErrorMessage("");
+    window.localStorage.setItem(
+      VOICE_PREFERENCE_KEY,
+      String(nextValue),
+    );
+
+    if (!nextValue) {
+      stopSpeech();
+    }
+
+    setNoticeMessage(
+      nextValue
+        ? "Automatic Nova voice replies are enabled."
+        : "Automatic Nova voice replies are disabled.",
+    );
   }
 
   const selectedConversation =
@@ -732,13 +1037,22 @@ export function ChatLayout() {
         selectedConversationId,
     );
 
+  const speechState =
+    speakingMessageId
+      ? getMessageSpeechState(
+          speakingMessageId,
+        )
+      : "idle";
+
   return (
     <div className="relative flex h-dvh min-h-[600px] overflow-hidden bg-slate-950 text-white">
       <div className="site-grid-background pointer-events-none absolute inset-0 opacity-50" />
 
       <div className="relative hidden h-full w-[320px] shrink-0 lg:block">
         <ConversationSidebar
-          conversations={conversations}
+          conversations={
+            conversations
+          }
           selectedConversationId={
             selectedConversationId
           }
@@ -807,8 +1121,23 @@ export function ChatLayout() {
             selectedConversation?.title ||
             "New conversation"
           }
+          voiceRepliesEnabled={
+            voiceRepliesEnabled
+          }
+          isSpeechActive={
+            speechPlayer.isSpeaking ||
+            speechPlayer.isLoading
+          }
           onOpenSidebar={() =>
-            setIsMobileSidebarOpen(true)
+            setIsMobileSidebarOpen(
+              true,
+            )
+          }
+          onToggleVoiceReplies={
+            toggleVoiceReplies
+          }
+          onStopSpeech={
+            stopSpeech
           }
         />
 
@@ -823,7 +1152,9 @@ export function ChatLayout() {
             <button
               type="button"
               onClick={() =>
-                setErrorMessage("")
+                setErrorMessage(
+                  "",
+                )
               }
               aria-label="Close error"
               className="flex size-6 shrink-0 items-center justify-center rounded-lg hover:bg-white/10"
@@ -844,7 +1175,9 @@ export function ChatLayout() {
             <button
               type="button"
               onClick={() =>
-                setNoticeMessage("")
+                setNoticeMessage(
+                  "",
+                )
               }
               aria-label="Close information"
               className="flex size-6 shrink-0 items-center justify-center rounded-lg hover:bg-white/10"
@@ -854,22 +1187,60 @@ export function ChatLayout() {
           </div>
         )}
 
+        {speechPlayer.mode && (
+          <div className="flex items-center justify-center gap-2 border-b border-white/5 bg-black/20 px-4 py-1.5 text-[10px] text-slate-500">
+            <Volume2 className="size-3" />
+
+            Nova voice:{" "}
+            {speechPlayer.mode ===
+            "gemini"
+              ? "Gemini TTS"
+              : "Browser fallback"}
+          </div>
+        )}
+
         <ChatMessageList
           messages={messages}
           isTyping={isSending}
-          isLoading={isLoadingMessages}
-          onSuggestion={setDraft}
+          isLoading={
+            isLoadingMessages
+          }
+          speakingMessageId={
+            speakingMessageId
+          }
+          speechState={
+            speechState
+          }
+          onSuggestion={
+            setDraft
+          }
+          onSpeakMessage={(
+            message,
+          ) => {
+            void speakMessage(
+              message,
+            );
+          }}
         />
 
         <ChatComposer
+          sessionId={
+            sessionId
+          }
           value={draft}
           attachments={
             pendingAttachments
           }
-          isSending={isSending}
-          isUploading={isUploading}
+          isSending={
+            isSending
+          }
+          isUploading={
+            isUploading
+          }
           onChange={setDraft}
-          onSend={sendMessage}
+          onSend={
+            sendMessage
+          }
           onFilesSelected={
             uploadFiles
           }
@@ -880,8 +1251,11 @@ export function ChatLayout() {
               attachmentId,
             );
           }}
-          onFeatureUnavailable={
-            showUnavailableFeature
+          onVoiceError={
+            setErrorMessage
+          }
+          onVoiceRecordingStart={
+            stopSpeech
           }
         />
       </main>

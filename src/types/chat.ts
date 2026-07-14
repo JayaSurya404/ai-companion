@@ -15,10 +15,6 @@ export interface ChatAttachment {
   kind: AttachmentKind;
   createdAt: string;
 
-  /**
-   * Used only for temporary browser previews.
-   * Blob URLs are not stored in MongoDB.
-   */
   previewUrl?: string;
 }
 
@@ -79,6 +75,12 @@ export interface VisionSuccessResponse {
   answer: string;
 }
 
+export interface SpeechToTextSuccessResponse {
+  success: true;
+  transcript: string;
+  provider: "gemini";
+}
+
 export interface ApiErrorResponse {
   success: false;
   error: string;
@@ -102,4 +104,8 @@ export type UploadApiResponse =
 
 export type VisionApiResponse =
   | VisionSuccessResponse
+  | ApiErrorResponse;
+
+export type SpeechToTextApiResponse =
+  | SpeechToTextSuccessResponse
   | ApiErrorResponse;

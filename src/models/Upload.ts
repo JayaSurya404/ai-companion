@@ -12,9 +12,7 @@ export type UploadStatus =
   | "ready"
   | "deleted";
 
-export type OpenAIFilePurpose =
-  | "vision"
-  | "user_data";
+export type UploadProvider = "gemini";
 
 export interface IUpload {
   sessionId: string;
@@ -26,8 +24,10 @@ export interface IUpload {
   sizeBytes: number;
   kind: AttachmentKind;
 
-  openAIFileId: string;
-  openAIFilePurpose: OpenAIFilePurpose;
+  provider: UploadProvider;
+  providerFileName: string;
+  providerFileUri: string;
+  providerFileState: string;
 
   status: UploadStatus;
 
@@ -88,17 +88,29 @@ const uploadSchema = new Schema<IUpload>(
       enum: ["image", "file"],
     },
 
-    openAIFileId: {
+    provider: {
+      type: String,
+      required: true,
+      enum: ["gemini"],
+      default: "gemini",
+    },
+
+    providerFileName: {
       type: String,
       required: true,
       trim: true,
-      index: true,
     },
 
-    openAIFilePurpose: {
+    providerFileUri: {
       type: String,
       required: true,
-      enum: ["vision", "user_data"],
+      trim: true,
+    },
+
+    providerFileState: {
+      type: String,
+      trim: true,
+      default: "ACTIVE",
     },
 
     status: {

@@ -5,11 +5,18 @@ import {
   models,
 } from "mongoose";
 
+export type AiProvider = "gemini";
+
 export interface IConversation {
   sessionId: string;
+
   title: string;
   lastMessage: string;
   messageCount: number;
+
+  aiProvider: AiProvider;
+  providerConversationId: string;
+
   createdAt: Date;
   updatedAt: Date;
 }
@@ -44,6 +51,18 @@ const conversationSchema =
         type: Number,
         min: 0,
         default: 0,
+      },
+
+      aiProvider: {
+        type: String,
+        enum: ["gemini"],
+        default: "gemini",
+      },
+
+      providerConversationId: {
+        type: String,
+        trim: true,
+        default: "",
       },
     },
     {
