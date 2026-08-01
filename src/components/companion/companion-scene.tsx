@@ -1,42 +1,32 @@
 "use client";
 
-import {
-  Suspense,
-} from "react";
-import {
-  Canvas,
-} from "@react-three/fiber";
+import { Suspense } from "react";
+import { Canvas } from "@react-three/fiber";
 import {
   ContactShadows,
   Html,
   OrbitControls,
-  Sparkles,
 } from "@react-three/drei";
 
 import { CompanionModelErrorBoundary } from "@/components/companion/companion-model-error-boundary";
-import { RealAnimeModel } from "@/components/companion/real-anime-model";
-import type {
-  CompanionActivity,
-} from "@/types/companion";
+import { ViolinPremiumAvatar } from "@/components/companion/violin-premium-avatar";
+import type { CompanionActivity } from "@/types/companion";
 
 interface CompanionSceneProps {
   activity: CompanionActivity;
 }
 
-function readNumberSetting(
+function readNumber(
   value: string | undefined,
   fallback: number,
 ): number {
-  if (!value) {
+  if (!value?.trim()) {
     return fallback;
   }
 
-  const parsedValue =
-    Number(value);
+  const parsedValue = Number(value);
 
-  return Number.isFinite(
-    parsedValue,
-  )
+  return Number.isFinite(parsedValue)
     ? parsedValue
     : fallback;
 }
@@ -48,79 +38,14 @@ function ModelLoadingFallback() {
         <div className="mx-auto size-9 animate-spin rounded-full border-2 border-violet-300/20 border-t-violet-300" />
 
         <p className="mt-4 text-sm font-semibold">
-          Loading Violin…
+          Preparing Violin...
         </p>
 
-        <p className="mt-2 text-[11px] text-slate-500">
-          Preparing the anime
-          character
+        <p className="mt-2 text-[11px] leading-5 text-slate-500">
+          Loading the premium anime companion
         </p>
       </div>
     </Html>
-  );
-}
-
-function ActivityAura({
-  activity,
-}: CompanionSceneProps) {
-  const auraColor =
-    activity === "listening"
-      ? "#22d3ee"
-      : activity === "thinking"
-        ? "#f59e0b"
-        : activity === "speaking"
-          ? "#f472b6"
-          : activity === "error"
-            ? "#ef4444"
-            : "#8b5cf6";
-
-  return (
-    <>
-      <pointLight
-        position={[
-          0,
-          1.4,
-          -1.2,
-        ]}
-        intensity={
-          activity ===
-          "speaking"
-            ? 3
-            : 2
-        }
-        color={auraColor}
-      />
-
-      <mesh
-        position={[
-          0,
-          -0.98,
-          0,
-        ]}
-        rotation={[
-          -Math.PI / 2,
-          0,
-          0,
-        ]}
-      >
-        <torusGeometry
-          args={[
-            0.92,
-            0.025,
-            16,
-            96,
-          ]}
-        />
-
-        <meshStandardMaterial
-          color={auraColor}
-          emissive={auraColor}
-          emissiveIntensity={2}
-          transparent
-          opacity={0.75}
-        />
-      </mesh>
-    </>
   );
 }
 
@@ -128,196 +53,163 @@ export function CompanionScene({
   activity,
 }: CompanionSceneProps) {
   const modelUrl =
-    process.env
-      .NEXT_PUBLIC_COMPANION_MODEL_URL
-      ?.trim() ||
-    "/models/violin.vrm";
+    process.env.NEXT_PUBLIC_COMPANION_MODEL_URL?.trim() ||
+    "/models/violin-premium.vrm";
 
-  const modelScale =
-    readNumberSetting(
-      process.env
-        .NEXT_PUBLIC_COMPANION_MODEL_SCALE,
-      1.1,
-    );
+  /*
+   * Character configuration
+   */
+  const modelScale = readNumber(
+    process.env.NEXT_PUBLIC_COMPANION_MODEL_SCALE,
+    1.22,
+  );
 
-  const modelPositionY =
-    readNumberSetting(
-      process.env
-        .NEXT_PUBLIC_COMPANION_MODEL_POSITION_Y,
-      -0.95,
-    );
+  const modelPositionY = readNumber(
+    process.env.NEXT_PUBLIC_COMPANION_MODEL_POSITION_Y,
+    -0.12,
+  );
 
-  const modelRotationY =
-    readNumberSetting(
-      process.env
-        .NEXT_PUBLIC_COMPANION_MODEL_ROTATION_Y,
-      0,
-    );
+  const modelRotationY = readNumber(
+    process.env.NEXT_PUBLIC_COMPANION_MODEL_ROTATION_Y,
+    0,
+  );
+
+  /*
+   * Camera configuration
+   */
+  const cameraY = readNumber(
+    process.env.NEXT_PUBLIC_COMPANION_CAMERA_Y,
+    0.95,
+  );
+
+  const cameraZ = readNumber(
+    process.env.NEXT_PUBLIC_COMPANION_CAMERA_Z,
+    3.75,
+  );
+
+  const cameraTargetY = readNumber(
+    process.env.NEXT_PUBLIC_COMPANION_CAMERA_TARGET_Y,
+    0.85,
+  );
+
+  const cameraFov = readNumber(
+    process.env.NEXT_PUBLIC_COMPANION_CAMERA_FOV,
+    28,
+  );
+
+  /*
+   * Shadow position follows the character position.
+   */
+  const shadowPositionY = modelPositionY - 0.94;
 
   return (
     <Canvas
       shadows
-      dpr={[
-        1,
-        1.65,
-      ]}
+      dpr={[1, 1.65]}
       camera={{
-        position: [
-          0,
-          0.35,
-          4.8,
-        ],
-
-        fov: 32,
+        position: [0, cameraY, cameraZ],
+        fov: cameraFov,
         near: 0.1,
         far: 100,
       }}
       gl={{
         antialias: true,
         alpha: true,
-
-        powerPreference:
-          "high-performance",
+        powerPreference: "high-performance",
+      }}
+      onCreated={({ gl }) => {
+        gl.setClearColor(0x000000, 0);
       }}
     >
-      <color
-        attach="background"
-        args={[
-          "#020617",
-        ]}
-      />
-
-      <fog
-        attach="fog"
-        args={[
-          "#020617",
-          8,
-          17,
-        ]}
-      />
-
-      <ambientLight
-        intensity={1.3}
-      />
+      {/* Soft general lighting */}
+      <ambientLight intensity={1.45} />
 
       <hemisphereLight
         intensity={1.15}
-        color="#f5d0fe"
-        groundColor="#111827"
+        color="#fff7ed"
+        groundColor="#312e81"
       />
 
+      {/* Main warm light */}
       <directionalLight
         castShadow
-        position={[
-          4,
-          6,
-          4,
-        ]}
-        intensity={2}
-        color="#f5f3ff"
-        shadow-mapSize={[
-          1024,
-          1024,
-        ]}
+        position={[3.4, 5.8, 4.2]}
+        intensity={2.15}
+        color="#fff7ed"
+        shadow-mapSize={[1024, 1024]}
+        shadow-bias={-0.0001}
       />
 
+      {/* Purple fill light */}
       <directionalLight
-        position={[
-          -4,
-          2.5,
-          3,
-        ]}
-        intensity={1.3}
-        color="#67e8f9"
-      />
-
-      <spotLight
-        position={[
-          0,
-          5,
-          3.5,
-        ]}
-        angle={0.5}
-        penumbra={0.85}
-        intensity={2.4}
-        color="#ffffff"
-      />
-
-      <Sparkles
-        count={75}
-        scale={[
-          7,
-          4.5,
-          4,
-        ]}
-        size={2}
-        speed={0.3}
-        opacity={0.55}
+        position={[-3.6, 3.1, 2.4]}
+        intensity={1.15}
         color="#c4b5fd"
       />
 
-      <ActivityAura
-        activity={activity}
+      {/* Pink back light */}
+      <pointLight
+        position={[0, 2.2, -1.8]}
+        intensity={1.8}
+        color="#f9a8d4"
       />
 
-      <CompanionModelErrorBoundary
-        resetKey={modelUrl}
-      >
-        <Suspense
-          fallback={
-            <ModelLoadingFallback />
-          }
-        >
-          <RealAnimeModel
+      {/* Cyan side light */}
+      <pointLight
+        position={[2.6, 0.8, 1.8]}
+        intensity={1}
+        color="#67e8f9"
+      />
+
+      {/* Soft face light */}
+      <spotLight
+        position={[0, 3.8, 4]}
+        target-position={[0, 1.2, 0]}
+        angle={0.5}
+        penumbra={0.9}
+        intensity={1.25}
+        color="#ffffff"
+      />
+
+      <CompanionModelErrorBoundary resetKey={modelUrl}>
+        <Suspense fallback={<ModelLoadingFallback />}>
+          <ViolinPremiumAvatar
             modelUrl={modelUrl}
             activity={activity}
             scale={modelScale}
-            positionY={
-              modelPositionY
-            }
-            rotationY={
-              modelRotationY
-            }
+            positionY={modelPositionY}
+            rotationY={modelRotationY}
           />
         </Suspense>
       </CompanionModelErrorBoundary>
 
+      {/* Soft floor shadow only — no glowing plate */}
       <ContactShadows
-        position={[
-          0,
-          -1.02,
-          0,
-        ]}
-        opacity={0.5}
-        scale={4.5}
-        blur={2.5}
+        position={[0, shadowPositionY, 0]}
+        opacity={0.2}
+        scale={3.2}
+        blur={4}
         far={4}
         resolution={256}
         frames={1}
-        color="#000000"
+        color="#120d2d"
       />
 
       <OrbitControls
         makeDefault
         enablePan={false}
         enableZoom
-        minDistance={3.8}
-        maxDistance={6.5}
-        minPolarAngle={
-          Math.PI / 2.7
-        }
-        maxPolarAngle={
-          Math.PI / 1.75
-        }
-        target={[
-          0,
-          0,
-          0,
-        ]}
-        autoRotate={
-          activity === "idle"
-        }
-        autoRotateSpeed={0.25}
+        enableRotate
+        minDistance={3}
+        maxDistance={5}
+        minPolarAngle={Math.PI / 2.85}
+        maxPolarAngle={Math.PI / 1.8}
+        target={[0, cameraTargetY, 0]}
+        autoRotate={false}
+        enableDamping
+        dampingFactor={0.08}
+        rotateSpeed={0.55}
+        zoomSpeed={0.7}
       />
     </Canvas>
   );

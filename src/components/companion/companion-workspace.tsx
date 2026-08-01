@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import Link from "next/link";
+import { motion } from "framer-motion";
 import {
   ArrowLeft,
   Bot,
@@ -52,7 +53,13 @@ import {
   MAX_VOICE_RECORDING_SECONDS,
 } from "@/types/media";
 
-function createLocalLine(
+const quickPrompts = [
+  "Introduce yourself in one sentence.",
+  "Help me understand a coding problem.",
+  "Give me a useful study tip.",
+];
+
+function createLine(
   role: "user" | "assistant",
   content: string,
 ): CompanionConversationLine {
@@ -64,23 +71,15 @@ function createLocalLine(
   };
 }
 
-function formatRecordingTime(
-  seconds: number,
-): string {
+function formatDuration(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
-  const remainingSeconds = seconds % 60;
-
-  return `${minutes}:${remainingSeconds.toString().padStart(2, "0")}`;
+  const remainder = seconds % 60;
+  return `${minutes}:${remainder.toString().padStart(2, "0")}`;
 }
 
-async function readResponseError(
-  response: Response,
-): Promise<string> {
+async function readResponseError(response: Response): Promise<string> {
   try {
-    const result = (await response.json()) as {
-      error?: string;
-    };
-
+    const result = (await response.json()) as { error?: string };
     return result.error || "The request could not be completed.";
   } catch {
     return "The request could not be completed.";
@@ -103,9 +102,11 @@ export function CompanionWorkspace() {
   const [isUploading, setIsUploading] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [showConversation, setShowConversation] = useState(true);
 
   const fileInputReference = useRef<HTMLInputElement | null>(null);
   const previewUrlReference = useRef<string | null>(null);
+  const conversationEndReference = useRef<HTMLDivElement | null>(null);
   const finishingRecordingReference = useRef(false);
 
   const {
@@ -142,6 +143,13 @@ export function CompanionWorkspace() {
       }
     };
   }, []);
+
+  useEffect(() => {
+    conversationEndReference.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "end",
+    });
+  }, [conversationLines, isSending]);
 
   const activity = useMemo<CompanionActivity>(() => {
     if (errorMessage) {
@@ -188,15 +196,15 @@ export function CompanionWorkspace() {
 
   const currentSubtitle = useMemo(() => {
     if (isRecording) {
-      return liveTranscript || `Listening to your voice…`;
+      return liveTranscript || "I am listening. Speak naturally...";
     }
 
     if (isTranscribing) {
-      return "Converting your voice into text…";
+      return "Converting your voice into text...";
     }
 
     if (isSending) {
-      return "Thinking about your message…";
+      return "Thinking about your message...";
     }
 
     const latestAssistantLine = [...conversationLines]
@@ -205,7 +213,7 @@ export function CompanionWorkspace() {
 
     return (
       latestAssistantLine?.content ||
-      `Hello! I’m ${companionName}. I’m your cute AI companion. Speak or type a message to begin.`
+      `Hi, I am ${companionName}. Talk to me, type a message, or share a file.`
     );
   }, [
     companionName,
@@ -216,20 +224,20 @@ export function CompanionWorkspace() {
     liveTranscript,
   ]);
 
-  function clearPreviewUrl() {
-    if (previewUrlReference.current) {
-      URL.revokeObjectURL(previewUrlReference.current);
-      previewUrlReference.current = null;
+  function clearPreviewUrl(): void {
+    if (!previewUrlReference.current) {
+      return;
     }
+
+    URL.revokeObjectURL(previewUrlReference.current);
+    previewUrlReference.current = null;
   }
 
-  function stopCompanionVoice() {
+  function stopCompanionVoice(): void {
     speechPlayer.stop();
   }
 
-  async function playCompanionReply(
-    text: string,
-  ): Promise<void> {
+  async function playCompanionReply(text: string): Promise<void> {
     stopCompanionVoice();
 
     try {
@@ -261,9 +269,8 @@ export function CompanionWorkspace() {
     setIsSending(true);
 
     const displayedUserText =
-      cleanedText || `Please analyze ${attachment?.name}.`;
-
-    const temporaryLine = createLocalLine("user", displayedUserText);
+      cleanedText || `Please explain ${attachment?.name}.`;
+    const temporaryLine = createLine("user", displayedUserText);
 
     setConversationLines((current) => [...current, temporaryLine]);
 
@@ -292,15 +299,15 @@ export function CompanionWorkspace() {
       }
 
       setConversationId(result.conversation.id);
-
-      const assistantLine: CompanionConversationLine = {
-        id: result.assistantMessage.id,
-        role: "assistant",
-        content: result.assistantMessage.content,
-        createdAt: result.assistantMessage.createdAt,
-      };
-
-      setConversationLines((current) => [...current, assistantLine]);
+      setConversationLines((current) => [
+        ...current,
+        {
+          id: result.assistantMessage.id,
+          role: "assistant",
+          content: result.assistantMessage.content,
+          createdAt: result.assistantMessage.createdAt,
+        },
+      ]);
       setInput("");
 
       if (attachment) {
@@ -313,13 +320,11 @@ export function CompanionWorkspace() {
       setConversationLines((current) =>
         current.filter((line) => line.id !== temporaryLine.id),
       );
-
       setInput(cleanedText);
-
       setErrorMessage(
         error instanceof Error
           ? error.message
-          : `${companionName} could not process your message.`,
+          : `${companionName} could not process the message.`,
       );
     } finally {
       setIsSending(false);
@@ -330,11 +335,7 @@ export function CompanionWorkspace() {
     event: FormEvent<HTMLFormElement>,
   ): Promise<void> {
     event.preventDefault();
-
-    await sendToCompanion({
-      text: input,
-      attachment: pendingAttachment,
-    });
+    await sendToCompanion({ text: input, attachment: pendingAttachment });
   }
 
   async function startVoiceConversation(): Promise<void> {
@@ -367,20 +368,19 @@ export function CompanionWorkspace() {
     }
 
     finishingRecordingReference.current = true;
-
     stopListening();
     setIsTranscribing(true);
     setErrorMessage("");
 
     try {
       const audioBlob = await stopRecording();
-
       const formData = new FormData();
+
       formData.append("sessionId", sessionId);
       formData.append("languageHint", navigator.language || "en-US");
       formData.append(
         "audio",
-        new File([audioBlob], "companion-voice.wav", {
+        new File([audioBlob], "violin-voice.wav", {
           type: "audio/wav",
         }),
       );
@@ -391,7 +391,6 @@ export function CompanionWorkspace() {
       });
 
       const result = (await response.json()) as SpeechToTextApiResponse;
-
       let transcript = "";
 
       if (response.ok && result.success) {
@@ -407,7 +406,6 @@ export function CompanionWorkspace() {
       }
 
       resetTranscript();
-
       await sendToCompanion({
         text: transcript,
         attachment: pendingAttachment,
@@ -433,7 +431,7 @@ export function CompanionWorkspace() {
     }
   }, [durationSeconds, isRecording]);
 
-  function cancelVoiceConversation() {
+  function cancelVoiceConversation(): void {
     stopListening();
     cancelRecording();
     resetTranscript();
@@ -445,7 +443,6 @@ export function CompanionWorkspace() {
     }
 
     const attachment = pendingAttachment;
-
     setPendingAttachment(null);
     clearPreviewUrl();
 
@@ -454,9 +451,7 @@ export function CompanionWorkspace() {
         `/api/upload?uploadId=${encodeURIComponent(
           attachment.id,
         )}&sessionId=${encodeURIComponent(sessionId)}`,
-        {
-          method: "DELETE",
-        },
+        { method: "DELETE" },
       );
 
       if (!response.ok) {
@@ -471,9 +466,7 @@ export function CompanionWorkspace() {
     }
   }
 
-  async function uploadFile(
-    file: File,
-  ): Promise<void> {
+  async function uploadFile(file: File): Promise<void> {
     if (!sessionId || isUploading) {
       return;
     }
@@ -508,14 +501,11 @@ export function CompanionWorkspace() {
 
       if (!response.ok || !result.success) {
         throw new Error(
-          result.success
-            ? "The file could not be uploaded."
-            : result.error,
+          result.success ? "The file could not be uploaded." : result.error,
         );
       }
 
       clearPreviewUrl();
-
       let previewUrl: string | undefined;
 
       if (result.attachment.kind === "image") {
@@ -540,7 +530,7 @@ export function CompanionWorkspace() {
 
   function handleFileSelection(
     event: ChangeEvent<HTMLInputElement>,
-  ) {
+  ): void {
     const file = event.target.files?.[0];
     event.target.value = "";
 
@@ -550,63 +540,80 @@ export function CompanionWorkspace() {
   }
 
   return (
-    <div className="relative min-h-dvh overflow-hidden bg-slate-950 text-white">
-      <div className="site-grid-background pointer-events-none absolute inset-0 opacity-50" />
-      <div className="pointer-events-none absolute -left-40 top-0 size-[480px] rounded-full bg-violet-600/15 blur-[130px]" />
-      <div className="pointer-events-none absolute -right-40 bottom-0 size-[480px] rounded-full bg-cyan-500/10 blur-[130px]" />
+    <div className="relative min-h-dvh overflow-hidden bg-[#0b1020] text-white">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_20%_15%,rgba(167,139,250,0.24),transparent_30%),radial-gradient(circle_at_80%_20%,rgba(103,232,249,0.15),transparent_28%),radial-gradient(circle_at_48%_100%,rgba(244,114,182,0.15),transparent_34%),linear-gradient(135deg,#0b1020_0%,#17152f_48%,#0b1c28_100%)]" />
+      <div className="pointer-events-none absolute -left-24 top-24 size-72 rounded-full bg-violet-400/10 blur-3xl" />
+      <div className="pointer-events-none absolute -right-20 bottom-10 size-80 rounded-full bg-cyan-300/10 blur-3xl" />
 
-      <header className="relative z-30 border-b border-white/10 bg-slate-950/75 px-4 py-4 backdrop-blur-2xl sm:px-6">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
+      <header className="relative z-30 border-b border-white/10 bg-[#0b1020]/65 px-4 py-4 backdrop-blur-2xl sm:px-6">
+        <div className="mx-auto flex max-w-[1500px] items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             <Link
               href="/"
               aria-label="Return home"
-              className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-300 transition hover:bg-white/10 hover:text-white"
+              className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.06] text-slate-300 transition hover:bg-white/10 hover:text-white"
             >
               <ArrowLeft className="size-5" />
             </Link>
 
-            <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-600 via-fuchsia-500 to-cyan-500">
-              <Bot className="size-6 text-white" />
+            <div className="relative flex size-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-cyan-400 shadow-lg shadow-violet-950/30">
+              <Bot className="size-6" />
+              <span className="absolute -bottom-0.5 -right-0.5 size-3.5 rounded-full border-2 border-[#0b1020] bg-emerald-400" />
             </div>
 
             <div className="min-w-0">
-              <h1 className="font-display truncate text-base font-bold sm:text-xl">
-                {companionName} 3D Companion
+              <h1 className="truncate text-base font-bold sm:text-xl">
+                {companionName}
               </h1>
-
-              <p className="text-xs text-emerald-300">{statusLabel}</p>
+              <p className="truncate text-xs text-slate-400">
+                Your interactive anime AI companion
+              </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowConversation((current) => !current)}
+              className="hidden min-h-10 items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.06] px-4 text-sm font-semibold text-slate-200 transition hover:bg-white/10 lg:inline-flex"
+            >
+              <MessageCircle className="size-4" />
+              {showConversation ? "Hide chat" : "Show chat"}
+            </button>
+
             <Link
               href="/camera"
-              className="flex size-10 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-slate-300 transition hover:border-cyan-400/30 hover:bg-cyan-400/10 hover:text-cyan-200"
               aria-label="Open camera AI"
+              className="flex size-10 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.06] text-slate-300 transition hover:border-cyan-300/30 hover:bg-cyan-300/10 hover:text-cyan-100"
             >
               <Camera className="size-5" />
             </Link>
 
             <Link
               href="/chat"
-              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-sm font-semibold text-slate-200 transition hover:border-violet-400/30 hover:bg-violet-400/10 sm:px-4"
+              className="inline-flex min-h-10 items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.06] px-3 text-sm font-semibold text-slate-200 transition hover:border-violet-300/30 hover:bg-violet-300/10 sm:px-4"
             >
               <MessageCircle className="size-4" />
-              <span className="hidden sm:inline">Normal chat</span>
+              <span className="hidden sm:inline">Text chat</span>
             </Link>
           </div>
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto grid min-h-[calc(100dvh-77px)] max-w-7xl gap-5 p-3 sm:p-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(340px,0.6fr)]">
-        <section className="relative min-h-[520px] overflow-hidden rounded-[2rem] border border-white/10 bg-gradient-to-b from-violet-950/25 via-slate-950/40 to-cyan-950/20 shadow-2xl shadow-black/30 lg:min-h-[calc(100dvh-117px)]">
+      <main className="relative z-10 mx-auto grid min-h-[calc(100dvh-77px)] max-w-[1500px] gap-4 p-3 sm:p-5 lg:grid-cols-[minmax(0,1fr)_410px]">
+        <motion.section
+          layout
+          className="relative min-h-[640px] overflow-hidden rounded-[2.25rem] border border-white/10 bg-white/[0.035] shadow-[0_35px_100px_rgba(0,0,0,0.28)] backdrop-blur-xl lg:min-h-[calc(100dvh-117px)]"
+        >
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_20%,rgba(255,255,255,0.11),transparent_26%),linear-gradient(180deg,rgba(255,255,255,0.035),rgba(255,255,255,0.01))]" />
+          <div className="pointer-events-none absolute inset-x-[12%] bottom-[-25%] h-[52%] rounded-[50%] bg-gradient-to-r from-violet-400/10 via-fuchsia-300/10 to-cyan-300/10 blur-2xl" />
+
           <div className="absolute inset-0">
             <CompanionScene activity={activity} />
           </div>
 
-          <div className="pointer-events-none absolute inset-x-4 top-4 z-10 flex justify-center">
-            <div className="flex items-center gap-2 rounded-full border border-white/10 bg-black/40 px-4 py-2 text-xs text-white backdrop-blur-xl">
+          <div className="pointer-events-none absolute inset-x-4 top-4 z-20 flex items-center justify-between gap-3">
+            <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-white/10 bg-[#11162a]/70 px-4 py-2 text-xs font-medium shadow-lg backdrop-blur-xl">
               <span
                 className={
                   activity === "listening"
@@ -616,42 +623,48 @@ export function CompanionWorkspace() {
                       : activity === "speaking"
                         ? "size-2 animate-pulse rounded-full bg-fuchsia-300"
                         : activity === "error"
-                          ? "size-2 rounded-full bg-red-400"
+                          ? "size-2 rounded-full bg-rose-400"
                           : "size-2 rounded-full bg-emerald-400"
                 }
               />
-
               {statusLabel}
+            </div>
+
+            <div className="hidden rounded-full border border-white/10 bg-[#11162a]/55 px-4 py-2 text-[11px] text-slate-400 backdrop-blur-xl sm:block">
+              Drag to rotate · Scroll to zoom
             </div>
           </div>
 
           <div className="absolute inset-x-3 bottom-3 z-20 sm:inset-x-6 sm:bottom-6">
-            <div className="mx-auto max-w-3xl rounded-3xl border border-white/10 bg-black/55 p-4 shadow-2xl backdrop-blur-2xl sm:p-5">
+            <div className="mx-auto max-w-3xl rounded-[1.75rem] border border-white/10 bg-[#11162a]/72 p-4 shadow-2xl backdrop-blur-2xl sm:p-5">
               <div className="flex items-start gap-3">
-                <Sparkles className="mt-1 size-4 shrink-0 text-violet-300" />
-                <p className="max-h-28 overflow-y-auto whitespace-pre-wrap text-sm leading-6 text-slate-100 sm:text-base sm:leading-7">
+                <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-xl bg-violet-400/15 text-violet-200">
+                  <Sparkles className="size-4" />
+                </div>
+                <p className="custom-scrollbar max-h-24 flex-1 overflow-y-auto whitespace-pre-wrap text-sm leading-6 text-slate-100 sm:text-base sm:leading-7">
                   {currentSubtitle}
                 </p>
               </div>
 
               {isRecording && (
-                <div className="mt-4">
+                <div className="mt-4 rounded-2xl border border-rose-300/15 bg-rose-400/[0.07] p-3">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-red-300">Recording</span>
+                    <span className="font-semibold text-rose-200">
+                      Listening to you
+                    </span>
                     <span className="text-slate-400">
-                      {formatRecordingTime(durationSeconds)} /{" "}
-                      {formatRecordingTime(MAX_VOICE_RECORDING_SECONDS)}
+                      {formatDuration(durationSeconds)} / {formatDuration(MAX_VOICE_RECORDING_SECONDS)}
                     </span>
                   </div>
 
-                  <div className="mt-3 flex h-8 items-center justify-center gap-1 overflow-hidden rounded-xl bg-red-500/5">
-                    {Array.from({ length: 28 }, (_, index) => (
+                  <div className="mt-3 flex h-8 items-center justify-center gap-1 overflow-hidden">
+                    {Array.from({ length: 30 }, (_, index) => (
                       <span
                         key={index}
-                        className="w-1 animate-pulse rounded-full bg-gradient-to-t from-fuchsia-500 to-cyan-300"
+                        className="w-1 animate-pulse rounded-full bg-gradient-to-t from-violet-500 via-fuchsia-400 to-cyan-300"
                         style={{
-                          height: `${7 + ((index * 11) % 22)}px`,
-                          animationDelay: `${index * 35}ms`,
+                          height: `${8 + ((index * 13) % 22)}px`,
+                          animationDelay: `${index * 32}ms`,
                         }}
                       />
                     ))}
@@ -664,10 +677,8 @@ export function CompanionWorkspace() {
                   <>
                     <button
                       type="button"
-                      onClick={() => {
-                        void finishVoiceConversation();
-                      }}
-                      className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-red-500 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-red-950/30 transition hover:bg-red-400"
+                      onClick={() => void finishVoiceConversation()}
+                      className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-rose-500 px-6 py-3 text-sm font-bold text-white shadow-lg shadow-rose-950/25 transition hover:-translate-y-0.5 hover:bg-rose-400"
                     >
                       <Square className="size-4 fill-current" />
                       Stop and send
@@ -676,7 +687,7 @@ export function CompanionWorkspace() {
                     <button
                       type="button"
                       onClick={cancelVoiceConversation}
-                      className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-5 py-3 text-sm font-semibold text-slate-200 transition hover:bg-white/10"
+                      className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-white/10 bg-white/[0.06] px-5 py-3 text-sm font-semibold text-slate-200 transition hover:bg-white/10"
                     >
                       <X className="size-4" />
                       Cancel
@@ -685,23 +696,20 @@ export function CompanionWorkspace() {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => {
-                      void startVoiceConversation();
-                    }}
+                    onClick={() => void startVoiceConversation()}
                     disabled={isSending || isTranscribing}
-                    className="inline-flex min-h-14 items-center justify-center gap-3 rounded-full bg-gradient-to-r from-violet-600 via-fuchsia-600 to-cyan-500 px-7 py-3 text-sm font-bold text-white shadow-[0_15px_40px_rgba(139,92,246,0.4)] transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex min-h-14 items-center justify-center gap-3 rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-500 to-cyan-400 px-8 py-3 text-sm font-bold text-white shadow-[0_15px_45px_rgba(139,92,246,0.35)] transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {isTranscribing ? (
                       <LoaderCircle className="size-5 animate-spin" />
                     ) : (
                       <Mic className="size-5" />
                     )}
-
-                    {isTranscribing ? "Transcribing…" : `Talk to ${companionName}`}
+                    {isTranscribing ? "Transcribing..." : `Talk to ${companionName}`}
                   </button>
                 )}
 
-                {speechPlayer.isSpeaking || speechPlayer.isPaused ? (
+                {(speechPlayer.isSpeaking || speechPlayer.isPaused) && (
                   <>
                     <button
                       type="button"
@@ -712,12 +720,8 @@ export function CompanionWorkspace() {
                           speechPlayer.pause();
                         }
                       }}
-                      className="flex size-12 items-center justify-center rounded-full border border-fuchsia-400/30 bg-fuchsia-500/15 text-fuchsia-100 transition hover:bg-fuchsia-500/25"
-                      aria-label={
-                        speechPlayer.isPaused
-                          ? `Resume ${companionName} voice`
-                          : `Pause ${companionName} voice`
-                      }
+                      className="flex size-12 items-center justify-center rounded-full border border-fuchsia-300/25 bg-fuchsia-300/10 text-fuchsia-100 transition hover:bg-fuchsia-300/20"
+                      aria-label={speechPlayer.isPaused ? "Resume voice" : "Pause voice"}
                     >
                       {speechPlayer.isPaused ? (
                         <Play className="size-5" />
@@ -729,194 +733,220 @@ export function CompanionWorkspace() {
                     <button
                       type="button"
                       onClick={stopCompanionVoice}
-                      className="flex size-12 items-center justify-center rounded-full border border-red-400/25 bg-red-500/10 text-red-200 transition hover:bg-red-500/20"
-                      aria-label={`Stop ${companionName} voice`}
+                      className="flex size-12 items-center justify-center rounded-full border border-rose-300/20 bg-rose-300/10 text-rose-100 transition hover:bg-rose-300/20"
+                      aria-label="Stop voice"
                     >
                       <VolumeX className="size-5" />
                     </button>
                   </>
-                ) : (
-                  <div className="flex size-12 items-center justify-center rounded-full border border-white/10 bg-white/5 text-slate-500">
-                    <Volume2 className="size-5" />
-                  </div>
                 )}
               </div>
             </div>
           </div>
-        </section>
+        </motion.section>
 
-        <aside className="flex min-h-[520px] flex-col overflow-hidden rounded-[2rem] border border-white/10 bg-white/[0.035] shadow-2xl shadow-black/20 backdrop-blur-2xl lg:max-h-[calc(100dvh-117px)]">
-          <div className="border-b border-white/10 px-5 py-4">
-            <h2 className="font-display font-bold">Conversation</h2>
-            <p className="mt-1 text-xs text-slate-500">
-              Voice and text messages are saved in the same Gemini chat history.
-            </p>
-          </div>
+        {showConversation && (
+          <motion.aside
+            initial={{ opacity: 0, x: 24 }}
+            animate={{ opacity: 1, x: 0 }}
+            className="flex min-h-[640px] flex-col overflow-hidden rounded-[2.25rem] border border-white/10 bg-[#11162a]/72 shadow-2xl backdrop-blur-2xl lg:max-h-[calc(100dvh-117px)]"
+          >
+            <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+              <div>
+                <h2 className="font-bold">Conversation</h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Voice, text, images and documents
+                </p>
+              </div>
 
-          {errorMessage && (
-            <div className="flex items-start gap-3 border-b border-red-400/20 bg-red-500/10 px-4 py-3 text-xs text-red-100">
-              <CircleAlert className="mt-0.5 size-4 shrink-0" />
-
-              <p className="flex-1 leading-5">{errorMessage}</p>
-
-              <button
-                type="button"
-                onClick={() => setErrorMessage("")}
-                aria-label="Close error"
-              >
-                <X className="size-4" />
-              </button>
+              <div className="flex items-center gap-2 rounded-full border border-emerald-300/15 bg-emerald-300/[0.07] px-3 py-1.5 text-[11px] text-emerald-200">
+                <span className="size-1.5 rounded-full bg-emerald-300" />
+                Gemini connected
+              </div>
             </div>
-          )}
 
-          <div className="custom-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-            {conversationLines.length === 0 ? (
-              <div className="flex h-full min-h-52 items-center justify-center text-center">
-                <div>
-                  <Bot className="mx-auto size-9 text-violet-300" />
-
-                  <p className="mt-4 text-sm font-semibold">
-                    Start a conversation
-                  </p>
-
-                  <p className="mx-auto mt-2 max-w-xs text-xs leading-6 text-slate-500">
-                    Press Talk to {companionName}, type a message or attach a file.
-                  </p>
-                </div>
-              </div>
-            ) : (
-              conversationLines.map((line) => (
-                <div
-                  key={line.id}
-                  className={
-                    line.role === "user"
-                      ? "ml-auto max-w-[88%] rounded-2xl rounded-br-md bg-gradient-to-br from-violet-600 to-fuchsia-600 px-4 py-3 text-sm leading-6 text-white"
-                      : "mr-auto max-w-[88%] rounded-2xl rounded-bl-md border border-white/10 bg-white/5 px-4 py-3 text-sm leading-6 text-slate-200"
-                  }
-                >
-                  <p className="whitespace-pre-wrap break-words">
-                    {line.content}
-                  </p>
-                </div>
-              ))
-            )}
-
-            {isSending && (
-              <div className="mr-auto flex items-center gap-2 rounded-2xl rounded-bl-md border border-white/10 bg-white/5 px-4 py-3 text-xs text-slate-400">
-                <LoaderCircle className="size-4 animate-spin text-violet-300" />
-                {companionName} is thinking…
-              </div>
-            )}
-          </div>
-
-          <div className="border-t border-white/10 p-3 sm:p-4">
-            <input
-              ref={fileInputReference}
-              type="file"
-              accept={ACCEPTED_ATTACHMENT_EXTENSIONS}
-              onChange={handleFileSelection}
-              className="hidden"
-            />
-
-            {pendingAttachment && (
-              <div className="mb-3 flex items-center gap-3 rounded-2xl border border-violet-400/20 bg-violet-500/10 p-3">
-                {pendingAttachment.kind === "image" ? (
-                  pendingAttachment.previewUrl ? (
-                    <div
-                      className="size-12 shrink-0 rounded-xl bg-cover bg-center"
-                      style={{
-                        backgroundImage: `url("${pendingAttachment.previewUrl}")`,
-                      }}
-                    />
-                  ) : (
-                    <ImageIcon className="size-5 text-violet-200" />
-                  )
-                ) : (
-                  <FileText className="size-5 shrink-0 text-violet-200" />
-                )}
-
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-semibold">
-                    {pendingAttachment.name}
-                  </p>
-
-                  <p className="mt-1 text-[10px] text-slate-400">
-                    Ready to send
-                  </p>
-                </div>
-
+            {errorMessage && (
+              <div className="flex items-start gap-3 border-b border-rose-300/15 bg-rose-400/[0.08] px-4 py-3 text-xs text-rose-100">
+                <CircleAlert className="mt-0.5 size-4 shrink-0" />
+                <p className="flex-1 leading-5">{errorMessage}</p>
                 <button
                   type="button"
-                  onClick={() => {
-                    void removeAttachment();
-                  }}
-                  className="flex size-8 items-center justify-center rounded-lg text-red-300 transition hover:bg-red-500/15"
-                  aria-label="Remove attachment"
+                  onClick={() => setErrorMessage("")}
+                  aria-label="Close error"
                 >
-                  <Trash2 className="size-4" />
+                  <X className="size-4" />
                 </button>
               </div>
             )}
 
-            <form
-              onSubmit={(event) => {
-                void handleSubmit(event);
-              }}
-              className="rounded-3xl border border-white/10 bg-black/20 p-2 focus-within:border-violet-400/40"
-            >
-              <textarea
-                value={input}
-                onChange={(event) => setInput(event.target.value)}
-                rows={2}
-                maxLength={6_000}
-                disabled={isSending}
-                placeholder={`Type a message to ${companionName}...`}
-                className="custom-scrollbar max-h-32 min-h-16 w-full resize-none bg-transparent px-3 py-2 text-sm leading-6 text-white outline-none placeholder:text-slate-600"
+            <div className="custom-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+              {conversationLines.length === 0 ? (
+                <div className="flex h-full min-h-60 items-center justify-center text-center">
+                  <div className="max-w-xs">
+                    <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500/20 to-fuchsia-500/20 text-violet-200">
+                      <Bot className="size-7" />
+                    </div>
+                    <p className="mt-4 text-sm font-semibold">
+                      Start naturally
+                    </p>
+                    <p className="mt-2 text-xs leading-6 text-slate-500">
+                      Speak, type a message, or attach a file for {companionName} to understand.
+                    </p>
+
+                    <div className="mt-5 grid gap-2">
+                      {quickPrompts.map((prompt) => (
+                        <button
+                          key={prompt}
+                          type="button"
+                          onClick={() => setInput(prompt)}
+                          className="rounded-2xl border border-white/10 bg-white/[0.04] px-4 py-3 text-left text-xs text-slate-300 transition hover:border-violet-300/25 hover:bg-violet-300/[0.07]"
+                        >
+                          {prompt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                conversationLines.map((line) => (
+                  <div
+                    key={line.id}
+                    className={
+                      line.role === "user"
+                        ? "ml-auto max-w-[90%] rounded-3xl rounded-br-md bg-gradient-to-br from-violet-500 to-fuchsia-500 px-4 py-3 text-sm leading-6 text-white shadow-lg shadow-violet-950/15"
+                        : "mr-auto max-w-[90%] rounded-3xl rounded-bl-md border border-white/10 bg-white/[0.055] px-4 py-3 text-sm leading-6 text-slate-200"
+                    }
+                  >
+                    <p className="whitespace-pre-wrap break-words">
+                      {line.content}
+                    </p>
+                  </div>
+                ))
+              )}
+
+              {isSending && (
+                <div className="mr-auto flex items-center gap-2 rounded-3xl rounded-bl-md border border-white/10 bg-white/[0.055] px-4 py-3 text-xs text-slate-400">
+                  <LoaderCircle className="size-4 animate-spin text-violet-300" />
+                  {companionName} is thinking...
+                </div>
+              )}
+
+              <div ref={conversationEndReference} />
+            </div>
+
+            <div className="border-t border-white/10 p-3 sm:p-4">
+              <input
+                ref={fileInputReference}
+                type="file"
+                accept={ACCEPTED_ATTACHMENT_EXTENSIONS}
+                onChange={handleFileSelection}
+                className="hidden"
               />
 
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1">
+              {pendingAttachment && (
+                <div className="mb-3 flex items-center gap-3 rounded-2xl border border-violet-300/15 bg-violet-300/[0.07] p-3">
+                  {pendingAttachment.kind === "image" ? (
+                    pendingAttachment.previewUrl ? (
+                      <div
+                        className="size-12 shrink-0 rounded-xl bg-cover bg-center"
+                        style={{
+                          backgroundImage: `url("${pendingAttachment.previewUrl}")`,
+                        }}
+                      />
+                    ) : (
+                      <ImageIcon className="size-5 text-violet-200" />
+                    )
+                  ) : (
+                    <FileText className="size-5 shrink-0 text-violet-200" />
+                  )}
+
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold">
+                      {pendingAttachment.name}
+                    </p>
+                    <p className="mt-1 text-[10px] text-slate-400">
+                      Ready to send
+                    </p>
+                  </div>
+
                   <button
                     type="button"
-                    onClick={() => fileInputReference.current?.click()}
-                    disabled={isUploading || isSending}
-                    className="flex size-10 items-center justify-center rounded-xl text-slate-400 transition hover:bg-white/10 hover:text-violet-200 disabled:opacity-35"
-                    aria-label="Upload a file"
+                    onClick={() => void removeAttachment()}
+                    className="flex size-8 items-center justify-center rounded-lg text-rose-300 transition hover:bg-rose-300/10"
+                    aria-label="Remove attachment"
                   >
-                    {isUploading ? (
+                    <Trash2 className="size-4" />
+                  </button>
+                </div>
+              )}
+
+              <form
+                onSubmit={(event) => void handleSubmit(event)}
+                className="rounded-[1.6rem] border border-white/10 bg-black/15 p-2 transition focus-within:border-violet-300/30 focus-within:bg-black/20"
+              >
+                <textarea
+                  value={input}
+                  onChange={(event) => setInput(event.target.value)}
+                  rows={3}
+                  maxLength={6000}
+                  disabled={isSending}
+                  placeholder={`Message ${companionName}...`}
+                  className="custom-scrollbar max-h-36 min-h-20 w-full resize-none bg-transparent px-3 py-2 text-sm leading-6 text-white outline-none placeholder:text-slate-600"
+                />
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => fileInputReference.current?.click()}
+                      disabled={isUploading || isSending}
+                      className="flex size-10 items-center justify-center rounded-xl text-slate-400 transition hover:bg-white/10 hover:text-violet-200 disabled:opacity-35"
+                      aria-label="Upload a file"
+                    >
+                      {isUploading ? (
+                        <LoaderCircle className="size-5 animate-spin" />
+                      ) : (
+                        <FileUp className="size-5" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void startVoiceConversation()}
+                      disabled={isRecording || isSending || isTranscribing}
+                      className="flex size-10 items-center justify-center rounded-xl text-slate-400 transition hover:bg-white/10 hover:text-fuchsia-200 disabled:opacity-35"
+                      aria-label="Start voice input"
+                    >
+                      <Mic className="size-5" />
+                    </button>
+
+                    <div className="ml-1 hidden items-center gap-1 text-[10px] text-slate-600 sm:flex">
+                      <Volume2 className="size-3" />
+                      Voice replies enabled
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={
+                      isSending ||
+                      isUploading ||
+                      (!input.trim() && !pendingAttachment)
+                    }
+                    className="flex size-11 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-cyan-400 text-white shadow-lg transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-35"
+                    aria-label="Send message"
+                  >
+                    {isSending ? (
                       <LoaderCircle className="size-5 animate-spin" />
                     ) : (
-                      <FileUp className="size-5" />
+                      <SendHorizontal className="size-5" />
                     )}
                   </button>
-
-                  <Link
-                    href="/camera"
-                    className="flex size-10 items-center justify-center rounded-xl text-slate-400 transition hover:bg-white/10 hover:text-cyan-200"
-                    aria-label="Open camera"
-                  >
-                    <Camera className="size-5" />
-                  </Link>
                 </div>
-
-                <button
-                  type="submit"
-                  disabled={
-                    isSending || isUploading || (!input.trim() && !pendingAttachment)
-                  }
-                  className="flex size-11 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-600 via-fuchsia-500 to-cyan-500 text-white shadow-lg transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-35"
-                  aria-label="Send message"
-                >
-                  {isSending ? (
-                    <LoaderCircle className="size-5 animate-spin" />
-                  ) : (
-                    <SendHorizontal className="size-5" />
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </aside>
+              </form>
+            </div>
+          </motion.aside>
+        )}
       </main>
     </div>
   );
