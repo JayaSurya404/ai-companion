@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="AI Companion">
+  <defs>
+    <linearGradient id="companion-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#7c3aed" />
+      <stop offset="50%" stop-color="#d946ef" />
+      <stop offset="100%" stop-color="#06b6d4" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="128" fill="url(#companion-gradient)" />
+  <path d="M256 110 C256 185 195 246 120 246 C195 246 256 307 256 382 C256 307 317 246 392 246 C317 246 256 185 256 110 Z" fill="#ffffff" />
+  <path d="M380 90 C380 130 348 162 308 162 C348 162 380 194 380 234 C380 194 412 162 452 162 C412 162 380 130 380 90 Z" fill="#ffffff" opacity="0.9" />
+</svg>

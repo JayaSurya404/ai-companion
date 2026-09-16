@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Menu, MessageCircle, X } from "lucide-react";
 
 import { AppLogo } from "@/components/shared/app-logo";
+import { PWAInstallButton } from "@/components/pwa/pwa-install-button";
 import { buttonVariants } from "@/components/ui/button";
 import { LANDING_NAVIGATION } from "@/lib/constants";
 import { cn } from "@/lib/utils";
@@ -37,7 +38,9 @@ export function LandingNavbar() {
             ))}
           </div>
 
-          <div className="hidden lg:block">
+          <div className="hidden items-center gap-2 lg:flex">
+            <PWAInstallButton />
+
             <Link
               href="/chat"
               className={buttonVariants({
@@ -87,6 +90,8 @@ export function LandingNavbar() {
                   {item.label}
                 </Link>
               ))}
+
+              <PWAInstallButton variant="mobile" />
 
               <Link
                 href="/chat"

@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 
 import { AppLogo } from "@/components/shared/app-logo";
+import { PWAInstallButton } from "@/components/pwa/pwa-install-button";
 import type { ConversationSummary } from "@/types/chat";
 import { cn } from "@/lib/utils";
 
@@ -226,7 +227,9 @@ export function ConversationSidebar({
         )}
       </div>
 
-      <div className="border-t border-white/10 px-5 py-4">
+      <div className="flex flex-col gap-3 border-t border-white/10 px-5 py-4">
+        <PWAInstallButton variant="sidebar" />
+
         <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3">
           <div className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-500">
             <Bot className="size-4 text-white" />

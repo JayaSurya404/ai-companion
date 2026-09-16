@@ -7,6 +7,7 @@ import type {
   Viewport,
 } from "next";
 
+import { PWAProvider } from "@/components/pwa/pwa-provider";
 import "./globals.css";
 
 const fontVariables = {
@@ -30,6 +31,25 @@ export const metadata: Metadata = {
   applicationName:
     "AI Companion",
 
+  manifest: "/manifest.webmanifest",
+
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "AI Companion",
+  },
+
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: "/icons/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: [
+      { url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
+  },
+
   keywords: [
     "AI Companion",
     "Gemini AI",
@@ -44,6 +64,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
+  viewportFit: "cover",
 
   themeColor: "#020617",
 
@@ -66,7 +87,7 @@ export default function RootLayout({
         style={fontVariables}
         className="min-h-screen antialiased"
       >
-        {children}
+        <PWAProvider>{children}</PWAProvider>
       </body>
     </html>
   );
